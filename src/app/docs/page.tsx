@@ -1,0 +1,255 @@
+import {legacy,v2} from "@/lib/deployments";
+import {launch} from "@/lib/launch";
+import Link from "next/link";
+import {
+  ArrowUpRight,
+  Database,
+  FileCheck,
+  Fingerprint,
+  KeyRound,
+  LockKeyhole,
+  Network,
+  ShieldCheck,
+} from "lucide-react";
+import { UnderflowLogo } from "@/components/brand/UnderflowLogo";
+
+const SECTIONS = [
+  { id: "overview", label: "Overview" },
+  { id: "streams", label: "Streaming" },
+  { id: "launch", label: "Launch" },
+  { id: "privacy", label: "What UNDERFLOW protects" },
+  { id: "insights", label: "Permissioned visibility" },
+  { id: "goldsky", label: "Goldsky & reconciliation" },
+  { id: "security", label: "Security & limits" },
+  { id: "contracts", label: "Contracts & network" },
+];
+
+export default function DocsPage() {
+  return (
+    <div className="docs-root">
+      <header className="docs-header">
+        <div className="docs-header-inner">
+          <Link href="/" aria-label="UNDERFLOW home">
+            <UnderflowLogo variant="light" size="sm" />
+          </Link>
+          <nav className="docs-header-nav">
+            <Link href="/">Product</Link>
+            <Link href="/demo">Demo</Link>
+            <Link href="/app">Launch app</Link>
+            <a href="#contracts">Contracts</a></nav>
+        </div>
+      </header>
+
+      <div className="docs-layout">
+        <aside className="docs-sidebar">
+          <p className="micro-label">Documentation</p>
+          <nav aria-label="Documentation sections">
+            {SECTIONS.map((section) => (
+              <a key={section.id} href={`#${section.id}`}>
+                {section.label}
+              </a>
+            ))}
+          </nav>
+          <div className="docs-sidebar-note">
+            <LockKeyhole size={15} />
+            <p>Hackathon release · experimental testnet software · unaudited</p>
+          </div>
+        </aside>
+
+        <main className="docs-content">
+          <div className="docs-hero">
+            <p className="eyebrow eyebrow-lime">UNDERFLOW documentation</p>
+            <h1>Confidential payments, continuously.</h1>
+            <p>
+              UNDERFLOW combines confidential token streaming with permissioned financial
+              reporting. Employees receive continuous payments. Finance teams reconcile what
+              they are authorized to inspect. Auditors see only what is explicitly granted.
+            </p>
+            <div className="docs-hero-tags">
+              <span><Network size={14} /> BNB Smart Chain Testnet</span>
+              <span><Fingerprint size={14} /> ERC-7984</span>
+              <span><FileCheck size={14} /> ERC-721</span>
+              <span><Database size={14} /> Goldsky</span>
+            </div>
+          </div>
+
+          <section id="overview" className="docs-section">
+            <h2>Overview</h2>
+            <p>
+              Public blockchains expose payment amounts to anyone who knows a wallet address.
+              Confidential tokens protect those amounts, but create an operational problem:
+              how does a finance team reconcile payments it cannot read?
+            </p>
+            <p>
+              UNDERFLOW answers with two connected products. <strong>Streams</strong> handles
+              continuous confidential agreements and their ERC-721 ownership.{" "}
+              <strong>Insights</strong> handles permissioned reconciliation and scoped auditor
+              access. Zama FHE powers encrypted computation and authorized decryption;
+              Goldsky delivers authorized confidential transfer records into a private
+              PostgreSQL layer.
+            </p>
+            <div className="docs-callout">
+              <ShieldCheck size={18} />
+              <p>
+                Money moves. Numbers stay private. Wallet addresses, schedules and lifecycle
+                status remain public. Allocations, accrual and withdrawal amounts stay encrypted
+                by default.
+              </p>
+            </div>
+          </section>
+
+          <section id="streams" className="docs-section">
+            <h2>Streaming mechanics</h2>
+            <p>
+              Streams accrue on the confidential amount actually transferred. Even a successful opening may fund zero. Reveal totals to verify funding. Accrual is based on confirmed
+              blockchain timestamps and integer token units, capped at the schedule duration:
+            </p>
+            <pre className="docs-code">
+{`Accrued = floor(allocation × active_elapsed / duration)
+Withdrawable = accrued − previously_withdrawn`}
+            </pre>
+            <p>
+              Paused periods are excluded from active elapsed time. On resume, the effective
+              end date extends by the paused duration. Cancellation stops additional accrual,
+              reserves unpaid earned entitlement for the recipient, and requests a refund of unearned tokens. Verify actual payouts separately. V1 and V2 have no retry for a short refund.</p>
+            <p>
+              Reconcile actual transfers against the funded amount.
+            </p>
+            <pre className="docs-code">
+{`recipient_payments + sender_refunds + remaining_escrow = actual_funded_allocation`}
+            </pre>
+            <ul className="docs-list">
+              <li>Linear streaming with immediate or scheduled starts.</li>
+              <li>Cancelable or non-cancelable, enforced at the contract level.</li>
+              <li>Pausable or non-pausable, with explicit resume policy.</li>
+              <li>Transferable or non-transferable ERC-721 stream ownership.</li>
+              <li>No transaction every second; entitlement is computed on interaction.</li>
+            </ul>
+          </section>
+
+          <section id="launch" className="docs-section">
+            <h2>Fixed-price test rounds</h2>
+            <p><Link href="/app/launch">Launch</Link> issues 20 test NOVA per cUSDCMock of target into escrow. The target is also the cap. Creators choose a contribution window and vesting period. Each wallet has one entry per round. The contract caps the actual debit at remaining capacity. A zero debit consumes the entry.</p>
+            <p>After close, anyone can seal the round and submit the signed public result. Success unlocks 10% at close and streams the remainder to the contributing wallet. Claiming late preserves accrual. Failed rounds let investors recover actual contributions. The project wallet separately collects proceeds or returned inventory.</p>
+            <p>Launch Insights reads your position directly through your wallet. Goldsky indexes both tokens for Launch. The public feed matches transfers against BSC receipts and omits amounts. Stream auditor grants do not include Launch. When a round is oversubscribed, the contract debits only the remaining capacity in transaction order. Any excess stays in the wallet. Even encrypted contributions can be inferred from public targets, participation and outcomes. Use valueless test tokens only.</p>
+            <a href={"https://testnet.bscscan.com/address/"+launch} target="_blank" rel="noreferrer">Launch and ERC-7984 NOVA on BscScan ↗</a>
+          </section>
+          <section id="privacy" className="docs-section">
+            <h2>What UNDERFLOW protects</h2>
+            <div className="docs-two-col">
+              <div className="docs-privacy-card docs-privacy-protected">
+                <LockKeyhole size={18} />
+                <h3>Protected by default</h3>
+                <ul>
+                  <li>Stream allocations and funded totals</li>
+                  <li>Payment amounts and confidential balances</li>
+                  <li>Accrued earnings and withdrawable entitlement</li>
+                  <li>Confidential rates and authorized calculations</li>
+                  
+                </ul>
+              </div>
+              <div className="docs-privacy-card">
+                <ShieldCheck size={18} />
+                <h3>Public onchain</h3>
+                <ul>
+                  <li>Wallet addresses and transaction timing</li>
+                  <li>Contract interactions and frequency</li>
+                  <li>Stream schedules and lifecycle status</li>
+                  <li>Stream NFT ownership and transfer history</li>
+                  <li>Grant scopes, selected payment IDs, dates and auditor addresses</li>
+                </ul>
+              </div>
+            </div>
+            <h3>Important limitations</h3>
+            <ul className="docs-list">
+              <li>Authorized people can copy information they receive. Revocation cannot erase it.</li>
+              <li>Public metadata can reveal financial relationships even when amounts are hidden.</li>
+              <li>Wrapping and unwrapping may expose standard-token amounts outside ERC-7984.</li>
+              <li>Confidential transfer indexing creates sensitive offchain records requiring protection.</li>
+              <li>Zama delegation and UNDERFLOW grants have separate security boundaries.</li>
+            </ul>
+          </section>
+
+          <section id="insights" className="docs-section">
+            <h2>Permissioned financial visibility</h2>
+            <p>
+              Insights supports two separate forms of permission on BSC testnet.</p>
+            <div className="docs-layer-grid">
+              <div>
+                <span className="docs-layer-number">01</span>
+                <h3>Zama delegation</h3>
+                <p>
+                  Cryptographic authorization to decrypt supported confidential token
+                  transfers. Organizations use a dedicated, unfunded delegate key for the
+                  Goldsky pipeline.
+                </p>
+              </div>
+              <div>
+                <span className="docs-layer-number">02</span>
+                <h3>UNDERFLOW authorization</h3>
+                <p>
+                  V2 senders select existing settlement IDs, a reader, a period and an expiry. A dedicated scope contract delegates access to copies of those payment amounts. The reader signs a permit in their wallet.</p>
+              </div>
+            </div>
+            <p>
+              Revocation and expiry limit future reads. Previously disclosed information can survive NFT transfer or revocation. Labels are stored on this device. The access history covers this open panel only.</p>
+          </section>
+
+          <section id="goldsky" className="docs-section">
+            <h2>Goldsky &amp; reconciliation</h2>
+            <p>
+              The supplied Goldsky pipeline templates target Sepolia and BSC testnet. They require deployment and delegation to ingest ERC-7984 transfers
+              through the <code>zama.decrypted_transfers</code> dataset. Relevant fields include
+              token address, sender, recipient, amount handle, decrypted raw amount, delegator
+              identity and error reason.
+            </p>
+            <ul className="docs-list">
+              <li>Missing delegation produces nullable amounts, never zero-value payments.</li>
+              <li>Refused rows can require explicit historical reprocessing after delegation changes.</li>
+              <li>The stream directory reads current state from BSC. Activity covers matched escrow transfers.</li>
+              <li>Transfers are classified as funding, withdrawal, refund, unrelated or unmatched.</li>
+              <li>Matching uses transaction receipt and reliable event identifiers idempotently.</li>
+            </ul>
+          </section>
+
+          <section id="security" className="docs-section">
+            <h2>Security &amp; release limitations</h2>
+            <p>
+              The demo stores simulated amounts in browser storage. Its role controls are illustrative. <Link href="/testnet">Open the separate BSC testnet workspace</Link> for wallet transactions. This release is experimental and unaudited. Do not use real funds.
+              Production deployment requires independent contract and privacy review, monitoring,
+              key rotation, incident response and carefully scoped emergency controls.
+            </p>
+            <ul className="docs-list">
+              <li>Production requirements include signature sessions with nonce replay protection and expiration.</li>
+              <li>Server-side authorization on every protected query; no DOM-only hiding.</li>
+              <li>Tenant isolation and encryption for restricted offchain financial records.</li>
+              <li>No decrypted amounts, wallet secrets or delegate keys in general logs.</li>
+              <li>Ciphertext access grants require particular care when stream NFTs transfer.</li>
+            </ul>
+          </section>
+
+          <section id="contracts" className="docs-section">
+            <h2>Contracts &amp; network</h2>
+            <div className="docs-contract-table">
+              <div><span>Network</span><strong>BNB Smart Chain testnet · 97</strong></div>
+              {Object.entries({"Escrow + NFT V2":v2,"Escrow + NFT V1":legacy,cUSDCMock:"0xbD875FBC6048461f703691793049Da082CeF9e78",USDCMock:"0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC"}).map(([name,address])=><div key={name}><span>{name}</span><strong className="mono"><a href={"https://testnet.bscscan.com/address/"+address} target="_blank" rel="noreferrer">{address}</a></strong></div>)}
+            </div>
+            <p className="docs-disclaimer">
+              Streams 1 and 2 use V1. Subtract two from later stream numbers for the V2 NFT ID. Partial withdrawals and scoped reports require V2. Use test assets only.</p>
+          </section>
+
+          <div className="docs-footer-cta">
+            <div>
+              <h3>Try the guided experience.</h3>
+              <p>See the same confidential payment from four perspectives.</p>
+            </div>
+            <Link href="/demo" className="btn btn-primary">
+              Open the demo
+              <ArrowUpRight size={16} />
+            </Link>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

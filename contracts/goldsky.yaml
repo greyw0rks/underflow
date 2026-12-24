@@ -1,0 +1,32 @@
+name: underflow-sepolia
+resource_size: s
+sources:
+  transfers:
+    type: dataset
+    dataset_name: zama.decrypted_transfers
+    version: 1.0.0
+    chain_id: 11155111
+    start_at: latest
+    tokens: "REPLACE_TOKEN"
+    secrets:
+      delegate_private_key: UNDERFLOW_DELEGATE
+transforms:
+  escrow_transfers:
+    type: sql
+    primary_key: id
+    sql: |
+      SELECT id, block_number, block_hash, transaction_hash, log_index,
+        token_address, from_address, to_address, amount_handle,
+        zama_amount, zama_delegator, zama_error
+      FROM transfers
+      WHERE lower(token_address) = lower('REPLACE_TOKEN')
+        AND (lower(from_address) = lower('REPLACE_ESCROW')
+          OR lower(to_address) = lower('REPLACE_ESCROW'))
+sinks:
+  ledger:
+    type: postgres
+    schema: underflow_private
+    table: sepolia_transfers
+    secret_name: UNDERFLOW_POSTGRES
+    from: escrow_transfers
+    primary_key: id

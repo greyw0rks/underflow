@@ -1,0 +1,18 @@
+import {createPublicClient,http,formatEther,encodeDeployData,getAddress,keccak256} from 'viem';
+import {bscTestnet} from 'viem/chains';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import artifact from './Underflow.json' with {type:'json'};
+const hash=readFileSync('.local/deployment.hash','utf8').trim();
+const address=getAddress(process.env.NEXT_PUBLIC_UNDERFLOW_ADDRESS);
+const token=getAddress(process.env.NEXT_PUBLIC_ERC7984_ADDRESS);
+const rpc=createPublicClient({chain:bscTestnet,transport:http('https://data-seed-prebsc-1-s1.bnbchain.org:8545',{timeout:12000,retryCount:1})});
+const [chain,tx,receipt,code,asset,block]=await Promise.all([rpc.getChainId(),rpc.getTransaction({hash}),rpc.getTransactionReceipt({hash}),rpc.getCode({address}),rpc.readContract({address,abi:artifact.abi,functionName:'asset'}),rpc.getBlockNumber()]);
+assert.equal(chain,97);
+assert.equal(tx.input,encodeDeployData({...artifact,args:[token]}));
+assert.equal(receipt.status,'success');
+assert.equal(getAddress(receipt.contractAddress),address);
+assert.equal(getAddress(tx.from),readFileSync('.local/deployer.address','utf8').trim());
+assert.equal(asset,token);
+assert.ok(code && code.length>2);
+console.log({address,asset,hash,block:String(receipt.blockNumber),confirmations:String(block-receipt.blockNumber+1n),runtimeHash:keccak256(code),gasUsed:String(receipt.gasUsed),costTBNB:formatEther(receipt.gasUsed*receipt.effectiveGasPrice)});

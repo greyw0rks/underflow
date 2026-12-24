@@ -1,0 +1,36 @@
+name: underflow-bsc-testnet
+resource_size: s
+sources:
+  chain_events:
+    type: dataset
+    dataset_name: zama.decrypted_transfers
+    version: 1.0.0
+    chain_id: 97
+    start_at: latest
+    tokens: "REPLACE_TOKEN,0xb191e604198ce3b69cdaf876e920fb741bc72d6f"
+    secrets:
+      delegate_private_key: UNDERFLOW_DELEGATE
+transforms:
+  escrow_events:
+    type: sql
+    primary_key: id
+    sql: |
+      SELECT id, block_number, block_hash, transaction_hash, log_index,
+        token_address, from_address, to_address, amount_handle,
+        zama_amount, zama_delegator, zama_error
+      FROM chain_events
+      WHERE (lower(token_address) = lower('REPLACE_TOKEN')
+        AND (lower(from_address) = lower('REPLACE_ESCROW')
+          OR lower(to_address) = lower('REPLACE_ESCROW')
+          OR lower(from_address) = lower('REPLACE_V2')
+          OR lower(to_address) = lower('REPLACE_V2')))
+        OR ((lower(token_address) = lower('REPLACE_TOKEN') OR lower(token_address) = '0xb191e604198ce3b69cdaf876e920fb741bc72d6f')
+          AND (lower(from_address) = '0xb191e604198ce3b69cdaf876e920fb741bc72d6f' OR lower(to_address) = '0xb191e604198ce3b69cdaf876e920fb741bc72d6f'))
+sinks:
+  ledger:
+    type: postgres
+    schema: underflow_private
+    table: bsc_testnet_transfers
+    secret_name: UNDERFLOW_POSTGRES
+    from: escrow_events
+    primary_key: id

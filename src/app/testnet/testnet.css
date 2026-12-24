@@ -1,0 +1,14 @@
+.testnet{width:min(100% - 36px,1000px);margin:32px auto 80px;overflow-wrap:anywhere}
+.testnet header{display:flex;align-items:center;justify-content:space-between;margin-bottom:60px;gap:10px;flex-wrap:wrap}
+.testnet h1{font-size:clamp(38px,7vw,84px);letter-spacing:-.065em;line-height:1.1}
+.testnet h1 span,.testnet section a{color:var(--accent)}
+.testnet p{margin:14px 0;color:var(--text-secondary)}
+.testnet section,.testnet article{background:var(--surface);border-radius:28px;padding:24px;margin-top:22px}
+.testnet fieldset,.testnet article{min-width:0}
+.testnet label{display:block;margin:18px 0}
+.testnet input:not([type=checkbox]){display:block;background:var(--bg-secondary);color:white;width:100%;padding:12px;border:1px solid var(--border);border-radius:12px;margin-top:6px;color-scheme:dark}
+.testnet input{accent-color:var(--accent)}
+.testnet .btn{margin:4px 6px 4px 0;border:1px solid var(--border)}
+.testnet .btn:disabled{opacity:.5;cursor:not-allowed}
+.test-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:16px}
+.testnet article:first-child{background:var(--paper);color:var(--ink)}

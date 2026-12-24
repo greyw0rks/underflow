@@ -1,0 +1,438 @@
+"use client";
+
+import {notice,WalletNotice,preference,disconnected} from "@/lib/wallet";
+import { useEffect, useState } from "react";
+import {legacy,v2,escrowFor,localId,publicId} from "@/lib/deployments";
+import {CompactLedger} from "./CompactLedger";
+import {Audit} from "./Audit";
+import {Unwrap} from "./Unwrap";
+import Link from "next/link";
+import { formatUnits, isAddress,
+  parseAbi, parseUnits, zeroAddress, type Address, type Hex } from "viem";
+import {injected,session,confidential} from "@/lib/wallet";
+import { UnderflowLogo } from "@/components/brand/UnderflowLogo";
+import { shortAddress } from "@/lib/format";
+import "@/app/testnet/testnet.css";
+import "@/app/app/live.css";
+import {useRef} from "react";
+import {useParams} from "next/navigation";
+import {timing,entitlement,type Snapshot} from "@/lib/live";
+import {StatusBadge} from "@/components/app/primitives";
+import LiveNav from "./LiveNav";
+import {createPublicClient,custom} from "viem";
+import {bscTestnet} from "viem/chains";
+
+function localEnd(start:string,minutes:number){
+ const d=new Date(Date.parse(start)+minutes*60000);
+ return Number.isFinite(+d)?new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16):"";
+}
+const escrow = v2;
+const token = "0xbD875FBC6048461f703691793049Da082CeF9e78";
+const standard = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC";
+const delegate = process.env.NEXT_PUBLIC_GOLDSKY_DELEGATE;
+const acl = "0x9Adac873Ae2f737AF011f0778305Cff0B220ac36";
+const abi = parseAbi([
+  "function getUserDecryptionDelegationExpirationDate(address,address,address) view returns(uint64)",
+  "function delegateForUserDecryption(address,address,uint64)",
+  "function revokeDelegationForUserDecryption(address,address)",
+  "function balanceOf(address) view returns(uint256)",
+  "function allowance(address,address) view returns(uint256)",
+  "function isOperator(address,address) view returns(bool)",
+  "function confidentialBalanceOf(address) view returns(bytes32)",
+  "function mint(address,uint256)",
+  "function approve(address,uint256) returns (bool)",
+  "function wrap(address,uint256)",
+  "function underlying() view returns (address)",
+  "function asset() view returns (address)",
+  "function setOperator(address,uint48)",
+  "function open(address,uint64,uint64,uint8,bytes32,bytes) returns (uint256)",
+  "function pause(uint256,bool)",
+  "function cancel(uint256)",
+  "function withdraw(uint256)",
+  "function withdrawPartial(uint256,bytes32,bytes)",
+  "function safeTransferFrom(address,address,uint256)",
+  "function ownerOf(uint256) view returns (address)",
+  "function streams(uint256) view returns (address,uint64,uint64,uint64,uint64,uint8,bytes32,bytes32)",
+  "event Opened(uint256 indexed id,address indexed sender,address indexed owner)"
+]);
+type AssetAction = "Mint USDCMock" | "Approve USDCMock" | "Wrap USDCMock";
+type Action = "Reveal balance" | "Reveal portfolio" | "Revoke operator" | AssetAction | "Delegate for one hour" | "Revoke delegation" | "Connect wallet" | "Authorize escrow" | "Create stream" | "Reveal totals" |
+  "Withdraw earned" | "Pause" | "Resume" | "Cancel stream" | "Transfer NFT" | "Check index";
+export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boolean}){
+  const [account,setAccount]=useState<Address>();
+  const [message,setMessage]=useState("Connect a wallet to check the network.");
+  const [settlement,setSettlement]=useState(false);
+  const [hash,setHash]=useState<Hex>();
+  const [id,setId]=useState("");
+  const [newOwner,setNewOwner]=useState("");
+  const [recipient,setRecipient]=useState("");
+  const [amount,setAmount]=useState("");
+  const [minutes,setMinutes]=useState(vesting?"259200":"60");
+  const [start,setStart]=useState("");
+  const [flags,setFlags]=useState(vesting?0:3);
+  const [busy,setBusy]=useState(false);
+  const configured=!!escrow && isAddress(escrow) && escrow !== zeroAddress;
+  const routeId=useParams<{id?:string}>()?.id;
+  const detail=mode==="Stream details",all=mode==="Testnet streams",insights=mode==="Insights",activity=mode==="Activity";
+  const [data,setData]=useState<Snapshot>();
+  const [problem,setProblem]=useState("");
+  const [page,setPage]=useState(0);
+  const [refresh,update]=useState(0);
+  const [filter,setFilter]=useState("");
+  const [scope,setScope]=useState("All");
+  const [unitsInput,setUnitsInput]=useState("100");
+  const [access,setAccess]=useState("");
+  const [info,setInfo]=useState("");
+  const [limit,setLimit]=useState("");
+  const [available,setAvailable]=useState(0n);
+  const paidHandle=useRef<Hex|undefined>(undefined);
+  const [claim,setClaim]=useState<string>();
+  const [secret,setSecret]=useState("");
+  const [timeout,setTimeoutSeconds]=useState(300);
+  const generation=useRef(0);
+  const conceal=()=>{generation.current++;setSecret("");setClaim(undefined);setAvailable(0n);setLimit("")};
+  const same=(a?:string,b?:string)=>!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
+  const reload=()=>{conceal();update(n=>n+1)};
+  useEffect(()=>{
+    if(detail)setId(routeId??"");
+    setTimeoutSeconds(preference("liveTimeout")==="60"?60:300);
+    const tab=new URLSearchParams(location.search).get("tab");
+    if(tab==="incoming"||tab==="outgoing")setScope(tab==="incoming"?"Incoming":"Outgoing");
+    const hide=()=>{if(document.hidden)conceal()};
+    document.addEventListener("visibilitychange",hide);
+    return ()=>document.removeEventListener("visibilitychange",hide);
+  },[detail,routeId]);
+  useEffect(()=>{
+    if(!secret)return;
+    const timer=setTimeout(conceal,timeout*1000);
+    return ()=>clearTimeout(timer);
+  },[secret,timeout]);
+  useEffect(()=>{
+    let active=true,timer=0;
+    setData(undefined);setProblem("");
+    async function load(){
+      try{
+        const response=await fetch("/api/live?page="+page+(detail?"&id="+encodeURIComponent(routeId??""):"")+(activity?"&activity=1":""),{cache:"no-store"});
+        const snapshot=await response.json();
+        if(!active)return;
+        if(!response.ok)throw Error(snapshot.error);
+        setData(snapshot);setProblem("");
+      }catch(e){if(active){setProblem(e instanceof Error?e.message:"Network unavailable");setData(undefined)}}
+      finally{if(active)timer=window.setTimeout(load,30000)}
+    }
+    void load();
+    return ()=>{active=false;clearTimeout(timer)};
+  },[detail,routeId,activity,page,refresh]);
+  const current=detail?data?.streams[0]:undefined;
+  const status=current&&data?timing(current,data.timestamp):undefined;
+  const selected=(data?.streams??[]).filter(row=>{
+    const state=timing(row,data!.timestamp).status;
+    return [row.sender,row.owner,"#"+row.id,state].join(" ").toLowerCase().includes(filter.trim().toLowerCase())&&
+      (scope==="All"||scope==="Incoming"&&same(account,row.owner)||scope==="Outgoing"&&same(account,row.sender)||scope===state);
+  });
+  const payments=(data?.settlements??[]).filter(row=>[row.kind,row.beneficiary,row.hash,"#"+row.id].join(" ").toLowerCase().includes(filter.toLowerCase()));
+  useEffect(()=>{
+    const provider=injected();
+    setInfo("");setAccess("");
+    if(!account||!provider||!escrow||!isAddress(escrow))return;
+    let active=true;
+    const client=createPublicClient({chain:bscTestnet,transport:custom(provider)});
+    if(delegate&&isAddress(delegate)&&(mode==="Settings"||all)){
+      client.readContract({address:acl,abi,functionName:"getUserDecryptionDelegationExpirationDate",args:[account,delegate,token]})
+        .then(end=>{if(active)setAccess(Number(end)*1000>Date.now()?"Active until "+new Date(Number(end)*1000).toLocaleString():"Inactive")})
+        .catch(()=>{if(active)setAccess("Status unavailable")});
+    }
+    const base={address:standard,abi} as const;
+    Promise.all([
+      client.getBalance({address:account}),
+      client.readContract({...base,functionName:"balanceOf",args:[account]}),
+      client.readContract({...base,functionName:"allowance",args:[account,token]}),
+      client.readContract({...base,address:token,functionName:"isOperator",args:[account,escrow]})
+    ]).then(([gas,bal,allow,operator])=>{
+      if(active)setInfo(formatUnits(gas,18)+" tBNB   ·   "+formatUnits(bal,6)+" USDCMock   ·   Wrapper allowance "+formatUnits(allow,6)+"   ·   Escrow "+(operator?"authorized":"inactive"));
+    }).catch(()=>{if(active)setInfo("Wallet balance check unavailable. Refresh to retry.")});
+    return ()=>{active=false};
+  },[account,refresh,mode,all,Math.floor((data?.timestamp??0)/60)]);
+
+  useEffect(()=>{
+    const query = new URLSearchParams(window.location.search);
+    const selected=query.get("id");
+    if(all && selected && /^\d+$/.test(selected)) setId(selected);
+    const provider=injected();
+    if(provider)void Promise.all([provider.request({method:"eth_accounts"}),provider.request({method:"eth_chainId"})]).then(([accounts,chain])=>{
+      if(!disconnected()&&accounts.length && Number(chain)===97){setAccount(accounts[0]);setMessage("Connected to BNB Smart Chain testnet.")}
+    }).catch(()=>{});
+    const reset=()=>window.location.reload();
+    provider?.on("accountsChanged",reset);
+    provider?.on("chainChanged",reset);
+    return ()=>{provider?.removeListener("accountsChanged",reset);provider?.removeListener("chainChanged",reset)};
+  },[]);
+  async function run(action:Action){
+    conceal();const epoch=generation.current;setBusy(true);setMessage("Checking wallet…");
+    if(action!=="Check index"){setHash(undefined);setSettlement(false)}
+    try{
+      const s=await session();
+      const {client,wallet,account:user}=s;
+      disconnected(false);setAccount(user);
+      if(action==="Connect wallet"){setMessage("Connected to BNB Smart Chain testnet.");return}
+      const blockTime=(await client.getBlock()).timestamp;
+      if(action==="Delegate for one hour"||action==="Revoke delegation"){
+        if(!same(account,user) || !delegate || !isAddress(delegate) || delegate===zeroAddress) throw new WalletNotice("Verify the delegate and reconnect.");
+        const grant=action==="Delegate for one hour";
+        if(grant && !confirm("Allow "+delegate+" to decrypt all eligible cUSDCMock data for this wallet for one hour? This can include past transfers and balances. Revocation cannot erase data already read.")){
+          setMessage("Delegation cancelled.");return;
+        }
+        const request={account:user,address:acl,abi} as const;
+        const tx=grant ? await wallet.writeContract({...request,functionName:"delegateForUserDecryption",args:[delegate,token,blockTime+3600n]})
+          :await wallet.writeContract({...request,functionName:"revokeDelegationForUserDecryption",args:[delegate,token]});
+        setHash(tx);
+        const receipt=await client.waitForTransactionReceipt({hash:tx});
+        if(receipt.status!=="success")throw new WalletNotice("Delegation change reverted.");
+        setMessage(grant?"Token delegation confirmed for one hour.":"Token delegation revoked.");return;
+      }
+      if(action==="Mint USDCMock"||action==="Approve USDCMock"||action==="Wrap USDCMock"){
+        if(!same(account,user)) throw new WalletNotice("Reconnect the selected account.");
+        if(await client.readContract({address:token,abi,functionName:"underlying"})!==standard)throw new WalletNotice("Unexpected wrapper.");
+        if(!/^\d+(\.\d{1,6})?$/.test(unitsInput)||parseUnits(unitsInput,6)<=0n||parseUnits(unitsInput,6)>=2n**64n)throw new WalletNotice("Enter a positive amount with up to six decimals.");
+        const units=parseUnits(unitsInput,6);
+        const mint=action==="Mint USDCMock";
+        const wrap=action==="Wrap USDCMock";
+        const request={account:user,address:wrap?token:standard,abi,
+          functionName:wrap?"wrap":mint?"mint":"approve",args:[wrap||mint?user:token,units]} as const;
+        await client.simulateContract(request);
+        const tx=await wallet.writeContract(request);
+        setHash(tx);
+        setMessage("Waiting for a BSC testnet receipt…");
+        const receipt=await client.waitForTransactionReceipt({hash:tx});
+        if(receipt.status!=="success")throw new WalletNotice("Token transaction reverted.");
+        setMessage(action+" confirmed. "+(wrap?"The wrapper received your request.":mint?"Next, approve the wrapper.":"Next, wrap the tokens."));
+        return;
+      }
+      const escrow=["Create stream","Authorize escrow","Revoke operator"].includes(action)?v2:escrowFor(BigInt(id||"0"));
+      if(!configured || !same(account,user)) throw new WalletNotice("Verify configuration and reconnect.");
+      if(await client.readContract({address:escrow,abi,functionName:"asset"}) !==
+        (await import("viem")).getAddress(token)) throw new WalletNotice("Escrow token mismatch.");
+      const stream=localId(BigInt(id || "0"));
+      if(action==="Check index"){
+        if(!hash)throw new WalletNotice("No receipt selected.");
+        const response=await fetch("/api/settlements?tx="+hash,{cache:"no-store"});
+        const body=await response.json();
+        setMessage(body.message);return;
+      }
+      if(action==="Reveal balance"||action==="Reveal totals"||action==="Reveal portfolio"){
+        if(!configured||!same(account,user))throw new WalletNotice("Reconnect first.");
+        const balance=action==="Reveal balance";
+        const ids=balance?[]:action==="Reveal portfolio"?selected.filter(r=>same(user,r.sender)||same(user,r.owner)).map(r=>BigInt(r.id)):[BigInt(id)];
+        if(!balance&&!ids.length)throw new WalletNotice("No participant streams in this selection.");
+        const rows=await Promise.all(ids.map(async stream=>{
+          const base={address:escrowFor(stream),abi,args:[localId(stream)]} as const;
+          const row=await client.readContract({...base,functionName:"streams"});
+          const owner=await client.readContract({...base,functionName:"ownerOf"});
+          if(!same(user,row[0])&&!same(user,owner))throw new WalletNotice("Participant wallet required.");
+          return row;
+        }));
+        const contract=balance?token:escrow;
+        setMessage("Sign a one-day permit to reveal your values.");
+        const fhe=await confidential(s);
+        const transportKeyPair=await fhe.generateTransportKeyPair();
+        const signedPermit=await fhe.signDecryptionPermit({contractAddresses:balance?[token]:Array.from(new Set(ids.map(escrowFor))),signer:wallet,signerAddress:user,transportKeyPair,startTimestamp:Number(blockTime)-30,durationSeconds:86400});
+        
+        const decode=async(encryptedValue:Hex,contractAddress:Address=contract)=>BigInt(encryptedValue)===0n?0n:BigInt((await fhe.decryptValue({encryptedValue,contractAddress,transportKeyPair,signedPermit})).value);
+        let result="",claimable=0n;
+        if(balance){
+          const handle=await client.readContract({address:token,abi,functionName:"confidentialBalanceOf",args:[user]});
+          result=formatUnits(await decode(handle),6)+" cUSDCMock";
+        }else{
+          let funded=0n,paid=0n,due=0n,refund=0n;
+          for(const [i,row] of rows.entries()){
+            const [f,p]=await Promise.all([decode(row[6],escrowFor(ids[i])),decode(row[7],escrowFor(ids[i]))]);
+            funded+=f;paid+=p;
+            const split=entitlement(f,p,row[1],row[2],row[3],row[4],blockTime);
+            due+=split.due;refund+=split.refund;
+          }
+          claimable=action==="Reveal totals"?due:0n;
+          result=(ids.length===1?"Stream #"+ids[0]:ids.length+" participant streams")+" · Funded "+formatUnits(funded,6)+" · Withdrawn "+formatUnits(paid,6)+" · Accrued unpaid "+formatUnits(due,6)+(rows.some(row=>row[4])?" · Calculated refund "+formatUnits(refund,6):"")+" cUSDCMock";
+        }
+        const owners=await Promise.all(ids.map(stream=>client.readContract({address:escrowFor(stream),abi,functionName:"ownerOf",args:[localId(stream)]})));
+        if(!same((await wallet.getAddresses())[0],user)||await client.getChainId()!==97||owners.some((o,i)=>!same(o,user)&&!same(rows[i][0],user))||epoch!==generation.current||document.hidden)throw new WalletNotice("Wallet or view changed. Reveal again.");
+        if(claimable){paidHandle.current=rows[0][7];setClaim(id);setAvailable(claimable)}setSecret(result);setMessage("Private snapshot at the time of signing.");return;
+      }
+
+      const base={account:user,address:escrow,abi} as const;
+      if(["Withdraw earned","Pause","Resume","Cancel stream","Transfer NFT"].includes(action)){
+        if(stream<=0n)throw new WalletNotice("Choose a valid stream ID.");
+        const [ownerNow,terms]=await Promise.all([
+          client.readContract({...base,functionName:"ownerOf",args:[stream]}),
+          client.readContract({...base,functionName:"streams",args:[stream]})
+        ]);
+        const ownershipAction=action==="Withdraw earned"||action==="Transfer NFT";
+        if(!same(user,ownershipAction?ownerNow:terms[0]))throw new WalletNotice(ownershipAction?"Only the current owner can do this.":"Only the sender can do this.");
+        if(action==="Withdraw earned"&&(claim!==id||terms[7]!==paidHandle.current||epoch!==generation.current))throw new WalletNotice("Reveal the latest totals before withdrawing.");
+        const elapsed=(terms[3]||blockTime)-terms[1];
+        if(action==="Pause"&&(!(terms[5]&1)||terms[3]||elapsed<0n||elapsed>=terms[2]))throw new WalletNotice("This stream cannot be paused now.");
+        if(action==="Resume"&&!terms[3])throw new WalletNotice("This stream is not paused.");
+        if(action==="Transfer NFT"&&(!(terms[5]&4)||elapsed>=terms[2]))throw new WalletNotice("This stream cannot be transferred.");
+        if(action==="Cancel stream"&&(!(terms[5]&2)||elapsed>=terms[2]))throw new WalletNotice("This stream cannot be cancelled.");
+        if(terms[4]&&action!=="Withdraw earned")throw new WalletNotice("This stream has already been cancelled.");
+        if(action==="Withdraw earned"&&limit&&(escrow!==v2||!/^\d+(\.\d{1,6})?$/.test(limit)||parseUnits(limit,6)<=0n||parseUnits(limit,6)>available))throw new WalletNotice("Enter a positive amount within the revealed earnings, up to six decimals.");
+        if(action==="Withdraw earned"&&!confirm("Withdraw "+(limit?"up to "+limit:"all accrued unpaid")+" cUSDCMock on stream #"+id+" to "+user+"?")){setMessage("Request cancelled.");return}
+      }
+      let tx:Hex;
+      if(action==="Revoke operator"){
+        tx=await wallet.writeContract({...base,address:token,functionName:"setOperator",args:[escrow,0]});
+      }else if(action==="Authorize escrow"){
+        if(!confirm("Allow this escrow to transfer your confidential tokens for 10 minutes? This operator permission has no amount limit.")){setMessage("Request cancelled.");return;}
+        tx=await wallet.writeContract({...base,address:token,functionName:"setOperator",args:[escrow,Number(blockTime)+600]});
+      }else if(action==="Create stream"){
+        if(!await client.readContract({address:token,abi,functionName:"isOperator",args:[user,escrow]}))throw new WalletNotice("Authorize the escrow first.");
+        if(!isAddress(recipient)||[legacy,v2,token,standard,acl].some(a=>same(recipient,a))||recipient===zeroAddress||same(user,recipient))throw new WalletNotice("Enter a different recipient wallet.");
+        if(!/^\d+(\.\d{1,6})?$/.test(amount)||parseUnits(amount,6)<=0n||parseUnits(amount,6)>=2n**64n)throw new WalletNotice("Enter a positive uint64 amount with up to six decimals.");
+        if(!Number.isSafeInteger(+minutes)||+minutes<1)throw new WalletNotice("Enter whole minutes.");
+        const begins=start?Math.floor(Date.parse(start)/1000):0;
+        if(vesting&&(!start||flags!==0))throw new WalletNotice("Set the agreed vesting start with all rights locked.");
+        if(start && !(begins>Number(blockTime)))throw new WalletNotice("Choose a future start.");
+        const code=await client.getCode({address:recipient});
+        if(code&&code!=="0x"&&!confirm("Contract recipient. This escrow cannot check whether the contract can manage a stream NFT. Funds may become inaccessible. Continue?")){setMessage("Cancelled.");return}
+        if(!confirm("Create a stream for "+recipient+" starting "+(begins?new Date(begins*1000).toISOString():"on confirmation")+" for "+minutes+" minutes? Rights include "+(["pause","cancel","transfer"].filter((_,i)=>flags&(1<<i)).join(", ")||"none")+". Sign a one-day permit to check your confidential balance first.")){setMessage("Cancelled.");return}
+        setMessage("Checking your confidential balance…");
+        const fhe=await confidential(s);
+        const encryptedValue=await client.readContract({address:token,abi,functionName:"confidentialBalanceOf",args:[user]});
+        if(!BigInt(encryptedValue))throw new WalletNotice("Wrap test tokens before funding a stream.");
+        const transportKeyPair=await fhe.generateTransportKeyPair();
+        const signedPermit=await fhe.signDecryptionPermit({contractAddresses:[token],signer:wallet,signerAddress:user,transportKeyPair,startTimestamp:Number(blockTime)-30,durationSeconds:86400});
+        const decoded=await fhe.decryptValue({encryptedValue,contractAddress:token,transportKeyPair,signedPermit});
+        if(BigInt(decoded.value)<parseUnits(amount,6))throw new WalletNotice("Confidential balance is too low. Wrap more tokens first.");
+        setMessage("Encrypting the allocation locally…");
+        const proof=await fhe.encryptValue({contractAddress:escrow,userAddress:user,value:{type:"uint64",value:parseUnits(amount,6)}});
+        if(!same((await wallet.getAddresses())[0],user)||await client.getChainId()!==97||document.hidden)throw new WalletNotice("Wallet or view changed. Retry creation.");
+        tx=await wallet.writeContract({...base,functionName:"open",args:[recipient,BigInt(begins),BigInt(minutes)*60n,flags,proof.encryptedValue,proof.inputProof]});
+        setAmount("");
+      }else if(action==="Withdraw earned"&&limit){
+        setMessage("Encrypting the withdrawal limit…");
+        const fhe=await confidential(s);
+        const proof=await fhe.encryptValue({contractAddress:escrow,userAddress:user,value:{type:"uint64",value:parseUnits(limit,6)}});
+        tx=await wallet.writeContract({...base,functionName:"withdrawPartial",args:[stream,proof.encryptedValue,proof.inputProof]});
+      }else if(action==="Transfer NFT"){
+        if(!isAddress(newOwner)||same(user,newOwner)||[legacy,v2,token,standard,acl].some(a=>same(newOwner,a))||newOwner===zeroAddress)throw new WalletNotice("Enter a different owner address.");
+        if(!confirm("Transfer stream #"+id+" and all unclaimed rights to "+newOwner+"? Previous owners may retain access to earlier encrypted values.")){setMessage("Request cancelled.");return;}
+        tx=await wallet.writeContract({...base,functionName:"safeTransferFrom",args:[user,newOwner,stream]});
+      }else if(action==="Pause"||action==="Resume"){
+        tx=await wallet.writeContract({...base,functionName:"pause",args:[stream,action==="Pause"]});
+      }else{
+        if(action==="Cancel stream"&&!confirm("Stop accrual permanently and request a refund?")){setMessage("Request cancelled.");return;}
+        tx=await wallet.writeContract({...base,functionName:action==="Cancel stream"?"cancel":"withdraw",args:[stream]});
+      }
+      setHash(tx);setMessage("Waiting for a receipt…");
+      const receipt=await client.waitForTransactionReceipt({hash:tx});
+      if(receipt.status!=="success")throw new WalletNotice("Transaction reverted.");
+      const {parseEventLogs}=await import("viem");
+      const opened=parseEventLogs({abi,logs:receipt.logs,eventName:"Opened"}).find(l=>l.address.toLowerCase()===escrow.toLowerCase());
+      if(opened){setId(String(publicId(opened.args.id)));setMessage("Stream #"+publicId(opened.args.id)+" created. Open it to verify funding.");return}
+      setSettlement(action==="Cancel stream"||action==="Withdraw earned");
+      if(action==="Transfer NFT")setNewOwner("");
+      setMessage(action==="Transfer NFT"?"NFT transferred. The new owner can claim unpaid earnings.":
+        action==="Cancel stream"?"Cancelled. Check the indexed refund and verify your wallet balance.":
+        action==="Withdraw earned"?"Withdrawal confirmed. Reveal totals to verify the amount.":action+" confirmed.");
+    }catch(error){
+      setMessage(notice(error));
+    }finally{setBusy(false);if(!action.startsWith("Reveal")&&action!=="Check index")reload()}
+  }
+  const button=(label:Action,primary=false,disabled=false)=><button className={primary?"btn btn-primary":"btn"} disabled={busy||disabled||(label!=="Connect wallet"&&(!account||!configured))} onClick={()=>void run(label)}>{label}</button>;
+  const form=all||mode==="Create stream";
+  const enabled=!!current&&!!status&&!["completed","cancelled"].includes(status.status);
+  const sender=same(account,current?.sender);
+  const owner=same(account,current?.owner);
+  const rows=activity?payments:selected;
+  const hasNext=activity?!!data?.more:BigInt(data?.count??0)>BigInt((page+1)*12);
+  const exportRows=()=>{
+    const csv=activity?[["Stream","Kind","Beneficiary","Block","Transaction"],...payments.map(r=>[r.id,r.kind,r.beneficiary,r.block,r.hash])]:
+      [["Stream","Sender","Owner","Start UTC","Seconds","Status"],...selected.map(r=>[r.id,r.sender,r.owner,new Date(r.start*1000).toISOString(),r.duration,timing(r,data!.timestamp).status])];
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv.map(r=>r.join(",")).join("\n")],{type:"text/csv"}));a.download="underflow-"+mode+".csv";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+  };
+  return <div className="app-root lv">
+    <div className="app-backdrop-grid"/>
+    <header className="lv-top"><Link href="/"><UnderflowLogo variant="dark" size="sm"/></Link><LiveNav/>
+      <button disabled={busy} onClick={()=>account?(disconnected(true),setAmount(""),setRecipient(""),setNewOwner(""),setHash(undefined),conceal(),setAccount(undefined),setMessage("Disconnected from this view.")):void run("Connect wallet")}>{account?shortAddress(account):"Connect wallet"}</button>
+    </header>
+    <main className="testnet workspace">
+      <div className="lv-heading"><div><div className="lv-kicker"><i/> BSC TESTNET · {data?"BLOCK "+Number(data.block).toLocaleString("en-US"):"CHAIN 97"}</div>
+        <h1>{detail?"Stream #"+routeId:mode}<span>.</span></h1></div>
+        <div className="lv-actions"><button disabled={busy} onClick={reload}>Refresh</button>{!form&&<Link className="lv-primary" href="/app/streams/new">+ Create stream</Link>}</div>
+      </div>
+      {problem&&<div className="lv-notice" role="alert">{problem}</div>}
+      <div role="status" className="lv-notice">
+        <div className="lv-row"><span>{message}</span>{secret&&<button className="btn" onClick={conceal}>Hide values</button>}</div>
+        {secret&&<strong className="lv-match">{secret}</strong>}
+        {hash&&<div><a href={"https://testnet.bscscan.com/tx/"+hash} target="_blank" rel="noreferrer">View receipt ↗</a> {settlement&&button("Check index")}</div>}
+        {id&&form&&<Link href={"/app/streams/"+id}>Open stream #{id} ↗</Link>}
+      </div>
+      {insights&&data&&<CompactLedger key={(account??"guest")+JSON.stringify(data.settlements)} data={data} account={account} timeout={timeout}/>}
+      {(mode==="Streams"||activity)&&<>
+        <section className="lv-panel">
+          <div className="lv-row"><h2>{activity?"Goldsky transfers":"Stream directory"}</h2><button className="btn" disabled={!rows.length} onClick={exportRows}>Export CSV ↓</button></div>
+          <p>{activity?"Openings, withdrawals and refunds matched to BSC receipts. A receipt alone cannot prove the amount.":"Filter this page by stream ID, address or status. Incoming and outgoing use your connected wallet."}</p>
+          {activity&&<Link className="lv-manage" href="/app/launch#launch-activity">View Goldsky Launch transfers ↗</Link>}
+          {activity&&!!data?.unverified&&<p role="status">{data.unverified} indexed transfers could not be verified and are omitted. Refresh to retry.</p>}
+          <div className="workspace-filter"><input type="search" aria-label="Search current page" placeholder={activity?"Search by type, address, hash or ID":"Search streams"} value={filter} disabled={busy} onChange={e=>{conceal();setFilter(e.target.value)}}/>
+            {!activity&&<select aria-label="Filter streams" value={scope} disabled={busy} onChange={e=>{conceal();setScope(e.target.value)}}>{["All","Incoming","Outgoing","active","scheduled","paused","completed","cancelled"].map(s=><option key={s}>{s}</option>)}</select>}</div>
+          {activity?payments.map(r=><div key={r.hash+r.log} className="lv-item"><Link href={"/app/streams/"+r.id}>#{r.id}</Link><span>{r.kind} · {shortAddress(r.beneficiary)}</span><span>Block {r.block}</span><a className="lv-match" href={"https://testnet.bscscan.com/tx/"+r.hash} target="_blank" rel="noreferrer">Receipt ↗</a></div>):
+          selected.map(r=><Link className="lv-item" key={r.id} href={"/app/streams/"+r.id}><strong>#{r.id}</strong><span>{shortAddress(r.sender)} → {shortAddress(r.owner)}</span><span>{new Date(r.start*1000).toLocaleString()}</span><StatusBadge status={timing(r,data!.timestamp).status}/>↗</Link>)}
+          {!rows.length&&<p>{problem?"Data unavailable.":!data?"Reading BSC…":activity&&data.settlements===null?"Index unavailable.":!account&&["Incoming","Outgoing"].includes(scope)?"Connect a wallet to use this filter.":"No matches on this page."}</p>}
+          {(page>0||hasNext)&&<div className="lv-actions"><button disabled={!page||busy} onClick={()=>{conceal();setPage(page-1)}}>Newer</button>Page {page+1}<button disabled={!hasNext||busy} onClick={()=>{conceal();setPage(page+1)}}>Older</button></div>}
+        </section></>}
+      {(mode==="Assets"||mode==="Settings"||form)&&<section className="lv-panel"><h2>Wallet balances</h2>
+        <p>{account?info||"Reading wallet…":"Connect your test wallet to view balances and operator status."}</p>
+        {button("Reveal balance",true)} {mode!=="Assets"&&<Link href="/app/assets">Manage tokens ↗</Link>}
+      </section>}
+      {(mode==="Assets"||all)&&<section className="lv-panel" id="tokens"><h2>Wrap test tokens</h2>
+        <p>Get <a href="https://www.bnbchain.org/en/testnet-faucet" target="_blank" rel="noreferrer">tBNB for gas ↗</a>. Mint, approve and wrap in order. These amounts are public.</p>
+        <label>USDCMock amount<input inputMode="decimal" value={unitsInput} disabled={busy} onChange={e=>setUnitsInput(e.target.value)}/></label>
+        {button("Mint USDCMock")}{button("Approve USDCMock")}{button("Wrap USDCMock",true)}
+      </section>}
+      {(mode==="Assets"||all)&&<Unwrap account={account} key={account||"offline"} reload={reload}/>}
+      {insights&&(account?<Audit account={account} timeout={timeout} key={account}/>:<section className="lv-panel"><h2>Auditor access</h2><p>Connect a finance or auditor wallet to manage and read scoped V2 settlement reports.</p></section>)}
+      {(mode==="Settings"||all)&&<><section className="lv-panel"><h2>Privacy and permissions</h2>
+        <label>Hide decrypted amounts on this device after <select value={timeout} onChange={e=>{setTimeoutSeconds(Number(e.target.value));preference("liveTimeout",e.target.value)}}><option value={60}>1 minute</option><option value={300}>5 minutes</option></select></label>
+        <p>Hiding amounts clears the display. A signed decryption permit lasts one day.</p>
+        {button("Revoke operator")}
+      </section><section className="lv-panel"><h2>Goldsky delegation</h2><p>{account?(access||"Checking permission…"):"Connect to check access."}</p><p>{delegate}</p>
+        <p>Optional access covers eligible cUSDCMock data for this wallet, including past transfers and balances. Revocation cannot erase retrieved records.</p>
+        {button("Delegate for one hour")}{button("Revoke delegation")}
+      </section></>}
+      {detail&&current&&status&&<div className="lv-grid"><div className="lv-hero">
+        <div className="lv-kicker">PARTICIPANTS · {BigInt(current.id)>2n?"V2":"V1"} NFT #{String(localId(BigInt(current.id)))}</div><p>Sender<br/><a href={"https://testnet.bscscan.com/address/"+current.sender} target="_blank" rel="noreferrer">{shortAddress(current.sender,10,8)} ↗</a></p><p>Owner<br/><a href={"https://testnet.bscscan.com/address/"+current.owner} target="_blank" rel="noreferrer">{shortAddress(current.owner,10,8)} ↗</a></p>
+        <p>{["Pausable","Cancelable","Transferable"].filter((_,i)=>current.flags&(1<<i)).join(" · ")||"Fixed terms"}</p>
+        </div><div className="lv-paper"><StatusBadge status={status.status}/><div className="lv-percent">{Math.floor(status.percent)}%</div>
+        <div className="lv-track"><div style={{width:status.percent+"%"}}/></div><p>{status.elapsed} / {current.duration} seconds · Effective start {new Date(current.start*1000).toLocaleString()}</p>
+        <p>{current.stopped?"Cancelled "+new Date(current.stopped*1000).toLocaleString():current.paused?"Paused · "+(current.duration-status.elapsed)+" active seconds left":"End "+new Date((current.start+current.duration)*1000).toLocaleString()}</p>
+        <a href={"https://testnet.bscscan.com/nft/"+escrowFor(BigInt(current.id))+"/"+localId(BigInt(current.id))} target="_blank" rel="noreferrer">View stream NFT ↗</a></div></div>}
+      {(form||detail)&&<fieldset id="create" disabled={busy}>
+        <div className="test-grid">{form&&<article>
+          <h2>{vesting?"Fund a vesting allocation":"Fund a stream"}</h2>
+          {vesting&&<p>Launch · Fixed cUSDCMock terms. The full funded balance vests linearly. No pause, cancellation or transfer. Verify the deposit after confirmation.</p>}
+          <label>Recipient<input placeholder="0x…" value={recipient} onChange={e=>setRecipient(e.target.value.trim())}/></label>
+          <label>cUSDCMock amount<input type="password" autoComplete="off" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+          <label>Duration in minutes<input type="number" min="1" value={minutes} onChange={e=>setMinutes(e.target.value)}/></label>
+          <label>Local start {vesting?"· required":"· leave blank for now"}<input type="datetime-local" value={start} onChange={e=>setStart(e.target.value)}/></label>
+          {start&&Number.isSafeInteger(+minutes)&&+minutes>0&&<label>Local end<input type="datetime-local" value={localEnd(start,+minutes)} onChange={e=>{if(e.target.value)setMinutes(String((Date.parse(e.target.value)-Date.parse(start))/60000))}}/></label>}
+          {["Pausable","Cancelable","Transferable"].map((name,i)=><label key={name}><input type="checkbox" disabled={vesting} checked={!!(flags & 1<<i)} onChange={()=>setFlags(flags ^ 1<<i)}/> {name}</label>)}
+          {button("Authorize escrow")}{button("Create stream",true)}
+          <p>Authorize for ten minutes, then sign a balance check and creation. Funding can still change. Check the actual funded amount after confirmation.</p>
+        </article>}
+        {(all||current)&&<article id="manage">
+          <h2>Manage entitlement</h2>
+          {all&&<label>Stream ID<input inputMode="numeric" value={id} onChange={e=>{conceal();setId(e.target.value.replace(/[^0-9]/g,""));setMessage("Check the stream ID before signing.")}}/></label>}
+          {button("Reveal totals",false,detail&&!owner&&!sender)}{claim===id&&BigInt(id)>2n&&<label>Withdrawal limit · leave blank for all earnings<input inputMode="decimal" type="password" autoComplete="off" value={limit} onChange={e=>setLimit(e.target.value)} placeholder="cUSDCMock"/></label>}{button("Withdraw earned",true,claim!==id||(detail&&!owner))}
+          <p>Reveal totals first. Streams from #3 support partial withdrawals. The contract caps the payout at current unpaid earnings. Withdrawn totals include payments to previous owners.</p>
+          {(all||sender)&&<><h3>Sender controls</h3>
+          {(all||!current?.paused)&&button("Pause",false,detail&&(!(current!.flags&1)||status?.status!=="active"))}
+          {(all||!!current?.paused)&&button("Resume",false,detail&&!(current!.flags&1))}
+          {button("Cancel stream",false,detail&&(!enabled||!(current!.flags&2)))}</>}
+          {(all||owner&&enabled&&!!(current!.flags&4))&&<><label>New NFT owner<input placeholder="0x…" value={newOwner} onChange={e=>setNewOwner(e.target.value.trim())}/></label>{button("Transfer NFT")}</>}
+          <Link className="lv-manage" href="/app/activity">View indexed activity ↗</Link>
+        </article>}</div>
+      </fieldset>}
+      <footer><span>Experimental · Test tokens only</span><a href={"https://testnet.bscscan.com/address/"+(detail&&current?escrowFor(BigInt(current.id)):v2)} target="_blank" rel="noreferrer">Escrow ↗</a><Link href="/app/demo">Simulated workspace ↗</Link></footer>
+    </main></div>
+}
+

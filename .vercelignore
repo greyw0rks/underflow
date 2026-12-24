@@ -1,0 +1,13 @@
+.local/
+.env*
+*.log
+contracts/
+*.md
+*.tsbuildinfo
+.next/
+node_modules/
+src/app/app/demo/launch/
+
+UNDERFLOW-Compact.mp4
+film/
+UNDERFLOW-Cinetic.zip
