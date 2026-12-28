@@ -1,6 +1,27 @@
 import {createPublicClient,createWalletClient,http,custom,type EIP1193Provider} from "viem";
 import {bscTestnet,sepolia} from "viem/chains";
+export function isRemote(){return preference("underflow:connector")==="wc"}
+export async function endTeamSession(){
+ const r=await fetch("/api/team",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"logout"}),keepalive:true});
+ if(!r.ok)throw new WalletNotice("Could not sign out. Retry when connected.");
+}
+const remote=async()=> (await import("./pairing")).remote();
+const remoteProvider={
+ request:async(args:{method:string;params?:unknown[]})=>{
+   const p=await remote();
+   if(!p.session){
+    if(args.method==="eth_accounts")return [];
+    if(args.method==="eth_chainId")return "0x61";
+    throw new WalletNotice("Reconnect WalletConnect to continue.");
+   }
+   if(args.method==="eth_requestAccounts"||args.method==="eth_accounts")return p.accounts;
+   return p.request(args);
+ },
+ on:(name:string,fn:(...args:unknown[])=>void)=>{void remote().then(p=>p.events.on(name,fn)).catch(()=>{})},
+ removeListener:(name:string,fn:(...args:unknown[])=>void)=>{void remote().then(p=>p.events.removeListener(name,fn)).catch(()=>{})}
+} as unknown as EIP1193Provider;
 export function injected() {
+  if(isRemote())return remoteProvider;
   return (window as Window & { ethereum?: EIP1193Provider }).ethereum;
 }
 export async function session() {
@@ -38,9 +59,16 @@ export function preference(key:string,value?:string) {
     else localStorage.setItem(key,value);
   }catch{/* Storage is optional in private browsing. */}
 }
-export function disconnected(value?:boolean){
+export function disconnected(value?:boolean,signedOut=false){
   try{
     if(value!==undefined)sessionStorage.setItem("underflow:offline",String(value));
+    if(value===true){
+      if(!signedOut)void endTeamSession().catch(()=>{});
+      if(isRemote()){
+        preference("underflow:connector","");
+        void remote().then(p=>p.disconnect()).catch(()=>{});
+      }
+    }
     return sessionStorage.getItem("underflow:offline")==="true";
   }catch{return false}
 }

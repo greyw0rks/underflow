@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -eu
+# Isolated, socket-only PostgreSQL. No connection to the remote ledger.
+bin=${PGBIN:-"$PWD/.local/pg/usr/lib/postgresql/17/bin"}
+root=$(mktemp -d "$PWD/.local/teams-XXXXXX")
+"$bin/initdb" -D "$root/data" -U postgres --auth-local=trust --auth-host=reject --no-sync --locale=C.UTF-8 >/dev/null
+"$bin/pg_ctl" -D "$root/data" -o "-c listen_addresses='' -k $root" -l "$root/test.log" start
+trap '"$bin/pg_ctl" -D "$root/data" stop >/dev/null' EXIT
+db(){ psql -X -h "$root" -U postgres -d postgres -p 5432 -v ON_ERROR_STOP=1 "$@"; }
+db -q -f contracts/teams.sql
+export TEAM_DATABASE_URL="postgresql://underflow_team_app@localhost/postgres?host=$(node -p 'encodeURIComponent(process.argv[1])' "$root")"
+export BSC_TESTNET_RPC_URL=http://127.0.0.1:3090
+export TEAM_ORIGIN=http://127.0.0.1:3089 UNDERFLOW_ORIGIN=http://127.0.0.1:3089
+node_modules/.bin/next start -H 127.0.0.1 -p 3089 > "$root/next.log" 2>&1 &
+server=$!
+trap 'kill "$server" 2>/dev/null || true; "$bin/pg_ctl" -D "$root/data" stop >/dev/null' EXIT
+for i in {1..30}; do curl -fsS "$TEAM_ORIGIN/app/team" -o /dev/null 2>/dev/null && break; sleep 1; done
+kill -0 "$server"
+node contracts/p2/session.mjs
+node contracts/p2/browser.cjs
+if [ "${UI:-}" ]; then node contracts/p1/ui.cjs; fi

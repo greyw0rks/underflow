@@ -12,7 +12,7 @@ import {shortAddress} from "@/lib/format";
 import {injected,session,confidential} from "@/lib/wallet";
 import {liveAbi,entitlement,timing,type Snapshot} from "@/lib/live";
 import "./live.css";
-import LiveNav from "@/components/app/LiveNav";
+import LiveNav,{WalletChoice} from "@/components/app/LiveNav";
 
 const explorer="https://testnet.bscscan.com/";
 const same=(a?:string,b?:string)=>!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
@@ -136,7 +136,7 @@ export default function OverviewPage(){
     <header className="lv-top">
       <Link href="/"><UnderflowLogo variant="dark" size="sm"/></Link>
       <LiveNav/>
-      <button disabled={busy} onClick={()=>{if(account){disconnected(true);conceal();setAccount(undefined);setMessage("");setHash(undefined)}else void action("connect")}} title={account?"Disconnect from this view":"Connect your test wallet"}><Wallet/>{account?shortAddress(account):"Connect wallet"}</button>
+      <WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>{if(account){disconnected(true);conceal();setAccount(undefined);setMessage("");setHash(undefined)}else void action("connect")}} title={account?"Disconnect from this view":"Connect your test wallet"}><Wallet/>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>
     </header>
     <main id="overview">
       <div className="lv-heading">

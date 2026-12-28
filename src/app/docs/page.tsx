@@ -160,6 +160,10 @@ Withdrawable = accrued − previously_withdrawn`}
                 </ul>
               </div>
             </div>
+            <h3>Team access</h3>
+            <p>Open <a href="/app/team">Team</a> with a BSC testnet wallet. Sign the one-time message to start an eight-hour session. Sign out before sharing a device. The server stores session identifiers as hashes and uses an HTTP-only cookie.</p>
+            <p>Team names, wallet addresses, roles, invitations, linked stream IDs and activity are stored offchain. Members can see the roster and links. Owners and admins also see pending invitations and recent activity. Leaving a team does not erase its history.</p>
+            <p>Owners manage admins and ownership. Admins can manage editors and viewers. Editors can share streams they sent. Viewers can read the workspace. No team role grants spending or decryption rights.</p>
             <h3>Important limitations</h3>
             <ul className="docs-list">
               <li>Authorized people can copy information they receive. Revocation cannot erase it.</li>

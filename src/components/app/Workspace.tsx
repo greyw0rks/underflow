@@ -18,7 +18,7 @@ import {useRef} from "react";
 import {useParams} from "next/navigation";
 import {timing,entitlement,type Snapshot} from "@/lib/live";
 import {StatusBadge} from "@/components/app/primitives";
-import LiveNav from "./LiveNav";
+import LiveNav,{WalletChoice} from "./LiveNav";
 import {createPublicClient,custom} from "viem";
 import {bscTestnet} from "viem/chains";
 
@@ -384,7 +384,7 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
   return <div className="app-root lv">
     <div className="app-backdrop-grid"/>
     <header className="lv-top"><Link href="/"><UnderflowLogo variant="dark" size="sm"/></Link><LiveNav/>
-      <button disabled={busy} onClick={()=>account?(disconnected(true),setAmount(""),setRecipient(""),setNewOwner(""),setHash(undefined),conceal(),setAccount(undefined),setMessage("Disconnected from this view.")):void run("Connect wallet")}>{account?shortAddress(account):"Connect wallet"}</button>
+      <WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>account?(disconnected(true),setAmount(""),setRecipient(""),setNewOwner(""),setHash(undefined),conceal(),setAccount(undefined),setMessage("Disconnected from this view.")):void run("Connect wallet")}>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>
     </header>
     <main className="testnet workspace">
       <div className="lv-heading"><div><div className="lv-kicker"><i/> BSC TESTNET · {data?"BLOCK "+Number(data.block).toLocaleString("en-US"):"CHAIN 97"}</div>

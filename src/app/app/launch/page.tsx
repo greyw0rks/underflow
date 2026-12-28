@@ -5,7 +5,7 @@ import {formatUnits,getAddress,type Address,type Hex} from "viem";
 import {Wallet,RefreshCw,ArrowUpRight} from "lucide-react";
 import {UnderflowLogo} from "@/components/brand/UnderflowLogo";
 import {FlowHeaderDecoration} from "@/components/app/primitives";
-import LiveNav from "@/components/app/LiveNav";
+import LiveNav,{WalletChoice} from "@/components/app/LiveNav";
 import {shortAddress} from "@/lib/format";
 import {injected,session,disconnected,notice,preference,WalletNotice} from "@/lib/wallet";
 import {launch,earnedNova,type Directory} from "@/lib/launch";
@@ -129,7 +129,7 @@ export default function LaunchPage(){
   <div className="app-backdrop-grid"/>
   <header className="lv-top">
    <Link href="/"><UnderflowLogo variant="dark" size="sm"/></Link><LiveNav/>
-   <button disabled={busy} onClick={()=>{if(account){disconnected(true);hide();connect(undefined);setAmount("");setStatus(undefined);setMessage("");setHash(undefined)}else void run("connect")}}><Wallet/>{account?shortAddress(account):"Connect wallet"}</button>
+   <WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>{if(account){disconnected(true);hide();connect(undefined);setAmount("");setStatus(undefined);setMessage("");setHash(undefined)}else void run("connect")}}><Wallet/>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>
   </header>
   <main className="launch-live">
    <div className="lv-heading">

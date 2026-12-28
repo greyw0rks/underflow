@@ -16,6 +16,7 @@ const origin = process.env.UNDERFLOW_ORIGIN || "http://127.0.0.1:3088";
       for (const path of [
         "/",
         "/app",
+        "/app/team",
         "/app/streams",
         "/app/streams/new",
         "/app/streams/4",
