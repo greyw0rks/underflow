@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "contracts": "node contracts/compile.mjs",
     "deploy:testnet": "npm run contracts && npm run bsc:check -- --broadcast",
-    "test": "node --experimental-strip-types --test contracts/check.mjs",
+    "test": "node --experimental-strip-types --test contracts/check.mjs contracts/p2/program.mjs",
     "bsc:check": "node --env-file=.env.local contracts/deploy.mjs",
     "db:start": "bash contracts/postgres.sh",
     "goldsky": "bash contracts/goldsky.sh",

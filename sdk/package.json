@@ -1,6 +1,27 @@
 {
- "name":"@underflow/testnet-sdk","version":"0.1.0","type":"module","private":true,
- "exports":{".":{"types":"./dist/index.d.ts","import":"./dist/index.js"}},
- "files":["dist","README.md"],"peerDependencies":{"viem":"^2.0.0"},
- "scripts":{"build":"tsc index.ts --module NodeNext --target es2022 --strict --skipLibCheck --declaration --outDir dist","prepack":"npm run build"}
+  "name": "@underflow/testnet-sdk",
+  "version": "0.2.0",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./schedules": {
+      "types": "./dist/schedules.d.ts",
+      "import": "./dist/schedules.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "viem": "^2.0.0"
+  },
+  "scripts": {
+    "build": "tsc index.ts schedules.ts --module NodeNext --target es2022 --strict --skipLibCheck --declaration --outDir dist",
+    "prepack": "npm run build"
+  }
 }

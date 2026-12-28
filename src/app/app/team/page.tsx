@@ -32,6 +32,8 @@ type Listing = {
   invites: (Organization & { inviter: Address; expires: string })[];
 };
 type Team = Organization & {
+  emailStatus: "off" | "pending" | "enabled";
+  mailReady: boolean;
   contacts: { label: string; wallet: Address }[];
   notifications: {
     seq: string;
@@ -665,6 +667,80 @@ export default function TeamPage() {
                     )}
                     {panel === "Notifications" && (
                       <>
+                        <h3>Email notifications</h3>
+                        {team.emailStatus === "enabled" ? (
+                          <p>
+                            Email enabled for this team. Updates are limited to
+                            one per 15 minutes.
+                          </p>
+                        ) : !team.mailReady ? (
+                          <p>
+                            Email is not configured. Your in-app notifications
+                            are available below.
+                          </p>
+                        ) : (
+                          <>
+                            <p>
+                              Opt in to generic team updates via Resend. Your
+                              address is stored privately for this membership.
+                              Turn emails off here anytime.
+                            </p>
+                            {team.emailStatus === "pending" && (
+                              <form
+                                className="tm-form"
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  void run("verifyEmail", {
+                                    code: String(
+                                      new FormData(e.currentTarget).get("code"),
+                                    ).trim(),
+                                  });
+                                }}
+                              >
+                                <label>
+                                  Verification code · expires in 10 minutes
+                                  <input
+                                    required
+                                    name="code"
+                                    autoComplete="one-time-code"
+                                  />
+                                </label>
+                                <button>Verify and subscribe</button>
+                              </form>
+                            )}
+                            <form
+                              className="tm-form"
+                              key={team.id + team.emailStatus}
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void run("subscribe", {
+                                  email: String(
+                                    new FormData(e.currentTarget).get("email"),
+                                  ).trim(),
+                                });
+                              }}
+                            >
+                              <label>
+                                Notification email
+                                <input
+                                  required
+                                  type="email"
+                                  name="email"
+                                  maxLength={254}
+                                />
+                              </label>
+                              <button>Send verification code</button>
+                            </form>
+                          </>
+                        )}
+                        {team.emailStatus !== "off" && (
+                          <button onClick={() => void run("unsubscribe")}>
+                            {team.emailStatus === "enabled"
+                              ? "Turn email off"
+                              : "Cancel verification"}
+                          </button>
+                        )}
+                        <h3>Team activity</h3>
                         <p>
                           Latest 50 updates from teammates. Refreshes every
                           minute while this page is visible.

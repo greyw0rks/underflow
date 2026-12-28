@@ -93,6 +93,47 @@ for (const [u, role] of [
   assert.equal((await op(u, "read")).role, role);
 }
 assert.equal((await op(v, "read")).events.length, 0);
+if (process.env.RESEND_API_KEY === "test-fixture") {
+  const { createServer } = await import("node:http");
+  const messages = [];
+  const mail = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    messages.push(JSON.parse(raw));
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end("{}");
+  });
+  await new Promise((resolve) => mail.listen(3091, "127.0.0.1", resolve));
+  try {
+    const email = "member@example.invalid";
+    await op(x, "subscribe", { email }, 403);
+    await op(v, "subscribe", { email });
+    assert.equal((await op(v, "read")).emailStatus, "pending");
+    const code = messages[0].text.match(/[0-9a-f]{24}/)[0];
+    await op(a, "verifyEmail", { code }, 400);
+    await op(v, "verifyEmail", { code: "0".repeat(24) }, 400);
+    await op(v, "verifyEmail", { code });
+    await op(v, "verifyEmail", { code }, 400);
+    assert.equal((await op(v, "read")).emailStatus, "enabled");
+    assert.equal((await op(a, "read")).emailStatus, "off");
+    assert(!JSON.stringify(await op(o, "read")).includes(email));
+    await op(o, "rename", { name: "Private studio" });
+    for (let i = 0; i < 40 && messages.length < 2; i++)
+      await new Promise((r) => setTimeout(r, 100));
+    assert.equal(messages.length, 2);
+    assert(
+      !JSON.stringify(messages[1]).includes("Private studio") &&
+        !messages[1].text.includes(o.wallet),
+    );
+    await op(v, "unsubscribe");
+    assert.equal((await op(v, "read")).emailStatus, "off");
+    console.log(
+      "PASS isolated Resend verification, replay protection, private notification and opt-out",
+    );
+  } finally {
+    mail.close();
+  }
+}
 const contact = { target: x.wallet, label: "Designer" };
 await op(v, "contact", contact, 403);
 await op(x, "contacts", {}, 403);
@@ -103,7 +144,9 @@ assert.deepEqual((await op(v, "contacts")).contacts, [
 ]);
 const inbox = (await op(v, "read")).notifications;
 assert(inbox[0].unread && inbox[0].action === "contact");
-assert.equal((await op(e, "read")).notifications.length, 0);
+assert(
+  !(await op(e, "read")).notifications.some((n) => n.action === "contact"),
+);
 await op(v, "seen", { seq: inbox[0].seq });
 assert.equal((await op(v, "read")).notifications[0].unread, false);
 assert.equal((await op(a, "read")).notifications[0].unread, true);

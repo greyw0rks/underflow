@@ -18,6 +18,8 @@ import {useRef} from "react";
 import {useParams} from "next/navigation";
 import {timing,entitlement,type Snapshot} from "@/lib/live";
 import {StatusBadge} from "@/components/app/primitives";
+import Programs from "./Programs";
+import type {Program} from "../../../sdk/schedules";
 import {Contacts,Queue,Timeline,type Entry} from "./FundingPlan";
 import LiveNav,{WalletChoice} from "./LiveNav";
 import {createPublicClient,custom} from "viem";
@@ -61,7 +63,8 @@ const abi = parseAbi([
 type AssetAction = "Mint USDCMock" | "Approve USDCMock" | "Wrap USDCMock";
 type Action = "Check opening" | "Retry refund" | "Revoke V2 operator" | "Reveal balance" | "Reveal portfolio" | "Revoke operator" | AssetAction | "Delegate for one hour" | "Revoke delegation" | "Connect wallet" | "Authorize escrow" | "Create stream" | "Reveal totals" |
   "Withdraw earned" | "Pause" | "Resume" | "Cancel stream" | "Transfer NFT" | "Check index";
-export default function Workspace({mode,vesting=false,payroll=false}:{mode:string;vesting?:boolean;payroll?:boolean}){
+export default function Workspace({mode,vesting=false,payroll=false,program}:{mode:string;program?:Program;vesting?:boolean;payroll?:boolean}){
+  const title=program==="grants"?"Grants":program==="recurring"?"Recurring payroll":program==="batch"?"Batch payments":undefined;
   const [account,setAccount]=useState<Address>();
   const [message,setMessage]=useState("Connect a wallet to check the network.");
   const [settlement,setSettlement]=useState(false);
@@ -413,7 +416,7 @@ export default function Workspace({mode,vesting=false,payroll=false}:{mode:strin
     </header>
     <main className="testnet workspace">
       <div className="lv-heading"><div><div className="lv-kicker"><i/> BSC TESTNET · {data?"BLOCK "+Number(data.block).toLocaleString("en-US"):"CHAIN 97"}</div>
-        <h1>{detail?"Stream #"+routeId:payroll?"Payroll":vesting?"Vesting":mode}<span>.</span></h1></div>
+        <h1>{detail?"Stream #"+routeId:title?title:payroll?"Payroll":vesting?"Vesting":mode}<span>.</span></h1></div>
         <div className="lv-actions"><button disabled={busy} onClick={reload}>Refresh</button>{!form&&<Link className="lv-primary" href="/app/streams/new">+ Create stream</Link>}</div>
       </div>
       {problem&&<div className="lv-notice" role="alert">{problem}</div>}
@@ -463,9 +466,10 @@ export default function Workspace({mode,vesting=false,payroll=false}:{mode:strin
         <div className="lv-track"><div style={{width:status.percent+"%"}}/></div><p>{status.elapsed} / {current.duration} seconds · Effective start {new Date(current.start*1000).toLocaleString()}</p>
         <p>{current.stopped?"Cancelled "+new Date(current.stopped*1000).toLocaleString():current.paused?"Paused · "+(current.duration-status.elapsed)+" active seconds left":"End "+new Date((current.start+current.duration)*1000).toLocaleString()}</p>
         <a href={"https://testnet.bscscan.com/nft/"+escrowFor(BigInt(current.id))+"/"+localId(BigInt(current.id))} target="_blank" rel="noreferrer">View stream NFT ↗</a></div></div>}
-      {mode==="Create stream"&&<div className="lv-actions">{["Single stream","Payroll","Vesting"].map((label,i)=><Link key={label} className={i===(payroll?1:vesting?2:0)?"lv-primary":""} onClick={e=>{if(busy||rows.length&&!confirm("Leave this queue? Only submitted transactions survive."))e.preventDefault()}} href={"/app/streams/new"+["","?preset=payroll","?preset=vesting"][i]}>{label}</Link>)}</div>}
+      {mode==="Create stream"&&<div className="lv-actions">{["Single stream","Payroll","Vesting","Grants","Recurring payroll","Batch payments"].map((label,i)=><Link key={label} className={(title?label===title:i===(payroll?1:vesting?2:0))?"lv-primary":""} onClick={e=>{if(busy||(rows.length||program)&&!confirm("Leave this queue? Only submitted transactions survive."))e.preventDefault()}} href={"/app/streams/new"+["","?preset=payroll","?preset=vesting","?preset=grants","?preset=recurring","?preset=batch"][i]}>{label}</Link>)}</div>}
       {(form||detail)&&<fieldset id="create" disabled={busy}>
         <div className="test-grid">{form&&<article>
+          {program?(account?<Programs key={account} account={account} program={program} lock={setBusy} controls={<>{button("Authorize escrow")}{button("Revoke operator")}</>}/>:<p>Connect a BSC testnet wallet to prepare {title?.toLowerCase()}.</p>):<>
           <h2>{payroll?"Build a pay run":vesting?"Fund a vesting allocation":"Fund a stream · Next"}</h2>
           {vesting&&<p>Fixed cUSDCMock terms. The full funded balance vests linearly. No pause, cancellation or transfer. Verify the deposit after confirmation.</p>}
           {payroll&&<p>Up to 50 wallets. Each row opens one linear stream, signed individually. A blank start means each begins on confirmation. Leaving clears this queue. Verify actual funding for every receipt.</p>}
@@ -486,7 +490,7 @@ export default function Workspace({mode,vesting=false,payroll=false}:{mode:strin
           {payroll&&next&&<p>Next recipient · {next.recipient}</p>}
           {button("Authorize escrow")}{button("Create stream",true,payroll&&(!next||!!next.hash||!!draftAmount||!!draftRecipient))}
           {payroll&&next?.hash&&button("Check opening")}{payroll&&button("Revoke operator")}
-          <p>Authorize for ten minutes, then sign a balance check and creation. Funding can still change. Check the actual funded amount after confirmation.</p>
+          <p>Authorize for ten minutes, then sign a balance check and creation. Funding can still change. Check the actual funded amount after confirmation.</p></>}
         </article>}
         {(all||current)&&<article id="manage">
           <h2>Manage entitlement</h2>

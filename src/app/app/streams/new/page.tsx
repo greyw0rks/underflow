@@ -10,6 +10,11 @@ export default async function Page({
       key={preset ?? "single"}
       mode="Create stream"
       vesting={preset === "vesting"}
+      program={
+        preset === "grants" || preset === "recurring" || preset === "batch"
+          ? preset
+          : undefined
+      }
       payroll={preset === "payroll"}
     />
   );

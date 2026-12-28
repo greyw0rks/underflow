@@ -17,3 +17,15 @@ console.log(stream.id, run.items.length, vested(run.total, terms, terms.end));
 Use `client(origin, fetchImplementation)` to select a trusted Underflow deployment. The default client reads public metadata from Render without cookies. Use Node or a same-origin web app. Stream IDs are public dashboard IDs.
 
 The CSV parser accepts two unquoted columns with an optional recipient,amount header. Validate with payroll before use. Supply a third argument containing any excluded contract addresses. Totals are bigint micro-units with six decimals. Do not log real allocations. Vesting uses Unix seconds for timestamps, whole minutes for duration and integer rounding. Quotes assume full funding. This package does not submit transactions, manage signing keys or decrypt balances.
+
+## Scheduling in 0.2.0
+
+```ts
+import {schedule} from "@underflow/testnet-sdk/schedules";
+
+const now = Math.floor(Date.now()/1000);
+const rows = [{recipient:"0x1111111111111111111111111111111111111111", amount:"1.25"}];
+const {openings,total} = schedule("recurring", rows, now + 86400, 14, 3, now);
+```
+
+The parameters are program, allocations, first start in Unix seconds, fixed days per period, period count and current Unix seconds. Use recurring for 2–12 periods of 7, 14 or 30 days. Use grants for one period of 1–3650 days or batch for one period with a fixed 60-second duration. Start zero means confirmation time for grants and batch. Amounts are per recipient per period. Total uses micro-units. Validate sender and excluded addresses using payroll before scheduling. The limit is 50 distinct recipients and 100 streams per plan. The SDK produces a preview only.

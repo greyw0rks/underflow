@@ -1,5 +1,6 @@
 import { randomBytes, createHash } from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { mailReady, sendMail, notifyTeam } from "@/lib/teamMail";
+import { after, NextRequest, NextResponse } from "next/server";
 import { Pool, type PoolClient } from "pg";
 import {
   createPublicClient,
@@ -181,7 +182,74 @@ async function team(c: PoolClient, actor: string, b: Body) {
     );
     return { id: org };
   }
+  if (action === "unsubscribe") {
+    await query(
+      "DELETE FROM underflow_team.subscriptions WHERE org=$1 AND wallet=$2",
+      [org, actor],
+    );
+    return { id: org };
+  }
+  if (action === "subscribe") {
+    requireThat(mailReady(), 503, "Email delivery is not configured.");
+    requireThat(
+      typeof b.email === "string" &&
+        b.email.length <= 254 &&
+        /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,63}$/i.test(b.email),
+      400,
+      "Check your email address.",
+    );
+    const email = b.email.toLowerCase();
+    await query("SELECT pg_advisory_xact_lock(97,2)");
+    await query(
+      "DELETE FROM underflow_team.mail_limits WHERE requested<now()-interval '1 hour'",
+    );
+    await query(
+      "DELETE FROM underflow_team.subscriptions WHERE expires<now() AND verified_at IS NULL",
+    );
+    const [limit] = await query(
+      "SELECT count(*)::int AS total,count(*) FILTER(WHERE address_hash=$1 OR wallet=$2)::int AS n FROM underflow_team.mail_limits",
+      [digest(email), actor],
+    );
+    requireThat(
+      limit.n < 3 && limit.total < 60,
+      429,
+      "Verification limit reached. Try later.",
+    );
+    await query(
+      "INSERT INTO underflow_team.mail_limits(address_hash,wallet) VALUES($1,$2)",
+      [digest(email), actor],
+    );
+    const code = randomBytes(12).toString("hex");
+    const pending = await query(
+      `INSERT INTO underflow_team.subscriptions(org,wallet,email,code_hash,expires) VALUES($1,$2,$3,$4,now()+interval '10 minutes')
+     ON CONFLICT(org,wallet) DO UPDATE SET email=excluded.email,code_hash=excluded.code_hash,expires=excluded.expires WHERE underflow_team.subscriptions.verified_at IS NULL RETURNING wallet`,
+      [org, actor, email, digest(code)],
+    );
+    requireThat(
+      pending.length,
+      409,
+      "Unsubscribe before changing your address.",
+    );
+    return { id: org, verification: { email, code } };
+  }
+  if (action === "verifyEmail") {
+    requireThat(
+      typeof b.code === "string" && /^[a-f0-9]{24}$/.test(b.code),
+      400,
+      "Check the verification code.",
+    );
+    const result = await query(
+      "UPDATE underflow_team.subscriptions SET verified_at=now(),code_hash=NULL,expires=NULL WHERE org=$1 AND wallet=$2 AND expires>now() AND code_hash=$3 RETURNING wallet",
+      [org, actor, digest(b.code)],
+    );
+    requireThat(result.length, 400, "Incorrect or expired code.");
+    return { id: org };
+  }
   if (action === "read") {
+    const [subscription] = await query(
+      "SELECT verified_at IS NOT NULL AS verified FROM underflow_team.subscriptions WHERE org=$1 AND wallet=$2 AND (verified_at IS NOT NULL OR expires>now())",
+      [org, actor],
+    );
     const notifications = await query(
       `
       SELECT seq,action,subject,actor,created,seq>$3::bigint AS unread FROM underflow_team.events
@@ -212,6 +280,12 @@ async function team(c: PoolClient, actor: string, b: Body) {
       : [];
     return {
       ...organization,
+      emailStatus: subscription?.verified
+        ? "enabled"
+        : subscription
+          ? "pending"
+          : "off",
+      mailReady: mailReady(),
       contacts: await contacts(),
       notifications,
       role: member.role,
@@ -500,6 +574,39 @@ export async function POST(request: NextRequest) {
       );
       return team(c, session.wallet, b);
     });
+    if ("verification" in response && response.verification) {
+      const { email, code } = response.verification;
+      const accepted = await sendMail(email, code);
+      if (!accepted) {
+        await db.query(
+          "DELETE FROM underflow_team.subscriptions WHERE org=$1 AND wallet=$2 AND code_hash=$3",
+          [b.org, wallet(b.wallet), digest(code)],
+        );
+        return reply(
+          {
+            error: "Could not send the code. Check your address or try later.",
+          },
+          503,
+        );
+      }
+      return reply({ id: b.org });
+    }
+    if (
+      mailReady() &&
+      typeof b.org === "string" &&
+      typeof b.action === "string"
+    ) {
+      const org = b.org,
+        actor = wallet(b.wallet),
+        action = b.action;
+      after(async () => {
+        try {
+          await notifyTeam(db, org, actor, action, b.target);
+        } catch {
+          console.warn("Team notification unavailable");
+        }
+      });
+    }
     return reply(response);
   } catch (error) {
     if (error instanceof Problem)

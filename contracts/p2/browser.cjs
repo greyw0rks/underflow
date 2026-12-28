@@ -9,6 +9,7 @@ const assert = require("node:assert/strict");
     p.setDefaultTimeout(12000);
     const a = privateKeyToAccount(generatePrivateKey());
     let connected = false;
+    let writes = 0;
     await p.exposeFunction("testRpc", ({ method, params }) => {
       if (method === "eth_chainId") return "0x61";
       if (method === "eth_requestAccounts") connected = true;
@@ -16,6 +17,9 @@ const assert = require("node:assert/strict");
         return connected ? [a.address] : [];
       if (method === "personal_sign")
         return a.signMessage({ message: { raw: params[0] } });
+      if (method === "wallet_getCapabilities") return {};
+      if (method === "wallet_sendCalls" || method === "eth_sendTransaction")
+        writes++;
       throw Error(method);
     });
     await p.addInitScript(() => {
@@ -69,13 +73,11 @@ const assert = require("node:assert/strict");
       "recipient,amount\n" +
       privateKeyToAccount(generatePrivateKey()).address +
       ",2";
-    await p
-      .locator("input[type=file]")
-      .setInputFiles({
-        name: "run.csv",
-        mimeType: "text/csv",
-        buffer: Buffer.from(csv),
-      });
+    await p.locator("input[type=file]").setInputFiles({
+      name: "run.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(csv),
+    });
     await p.getByText("0 of 2 opened").waitFor();
     await button("Review amounts").click();
     await p.getByText(/Total · 3.23 cUSDCMock/).waitFor();
@@ -96,6 +98,53 @@ const assert = require("node:assert/strict");
     }
     console.log(
       "PASS shared address selection, payroll queue, CSV, preview and locked vesting",
+    );
+    await p.goto(process.env.TEAM_ORIGIN + "/app/team");
+    for (const preset of ["grants", "recurring", "batch"]) {
+      await p.goto(
+        process.env.TEAM_ORIGIN + "/app/streams/new?preset=" + preset,
+      );
+      await p.getByLabel("Recipient", { exact: true }).fill(contact);
+      await p.getByLabel(/cUSDCMock/).fill("2.5");
+      await button("Add recipient").click();
+      if (preset === "recurring")
+        await p.getByLabel(/Local start/).fill("2040-02-01T12:00");
+      if (preset === "batch")
+        await p
+          .locator("input[type=file]")
+          .setInputFiles({
+            name: "run.csv",
+            mimeType: "text/csv",
+            buffer: Buffer.from(csv),
+          });
+      await button("Review schedule").click();
+      await button("Review allocations").click();
+      await p
+        .getByText(
+          "Total · " +
+            (preset === "recurring"
+              ? "5"
+              : preset === "batch"
+                ? "4.5"
+                : "2.5") +
+            " cUSDCMock",
+        )
+        .waitFor();
+      if (preset === "batch") {
+        await button("Batch next 2").click();
+        await p.getByText(/does not report atomic batching/).waitFor();
+      }
+      assert(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      p.once("dialog", (d) => d.accept());
+      await button("Discard plan").click();
+    }
+    assert.equal(writes, 0);
+    console.log(
+      "PASS grants, recurring and batch previews, unsupported wallet guard",
     );
     await p.goto(process.env.TEAM_ORIGIN + "/app/team");
     await button("Sign out").click();

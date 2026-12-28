@@ -274,3 +274,22 @@ test("SDK validates stream IDs and responses",async()=>{
  assert.deepEqual(await sdk.stream("5"),row);
  await assert.rejects(sdk.stream("6"));await assert.rejects(sdk.stream("5&foo"));
 });
+
+import {schedule} from "../sdk/schedules.ts";
+const recipients=[{recipient:to,amount:"1.25"},{recipient:token,amount:"0.000001"}];
+test("recurring payroll keeps period order, exact totals and cancel-only rights",()=>{
+ const {openings,total}=schedule("recurring",recipients,200,14,3,100);
+ assert.equal(total,3750003n);
+ assert.equal(openings.length,6);
+ assert.deepEqual(openings.map(r=>r.period),[1,1,2,2,3,3]);
+ assert(openings.every(r=>r.start===200+1209600*(r.period-1)&&r.seconds===1209600&&r.flags===2));
+});
+test("grants and batch streams lock rights and respect the minimum duration",()=>{
+ const grant=schedule("grants",recipients,0,45,1,100);
+ assert(grant.openings.every(r=>r.seconds===45*86400&&r.flags===0));
+ assert(schedule("batch",recipients,120,1,1,100).openings.every(r=>r.seconds===60&&r.flags===0));
+});
+test("reject missed, overlapping, duplicate, empty and overflowing runs",()=>{
+ for(const [start,days,n] of [[100,7,2],[0,7,3],[101,31,3],[101,7,13],[3153600100,7,2]])assert.throws(()=>schedule("recurring",recipients,start,days,n,100));
+ for(const rows of [[],[recipients[0],recipients[0]],[{recipient:to,amount:"18446744073709"}]])assert.throws(()=>schedule("recurring",rows,110,7,2,100));
+});
