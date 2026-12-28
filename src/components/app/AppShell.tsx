@@ -98,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <header className="app-topbar">
         <div className="app-topbar-left">
-          <Link href="/" className="app-brand" aria-label="UNDERFLOW home">
+          <Link prefetch={false} href="/" className="app-brand" aria-label="UNDERFLOW home">
             <UnderflowLogo variant="light" size="sm" />
           </Link>
           <span className="app-topbar-divider" />
@@ -110,7 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             const Icon = item.icon;
             const active = isActive(item.href);
             return (
-              <Link
+              <Link prefetch={false}
                 key={item.href}
                 href={item.href}
                 className={cn("app-capsule-item", active && "is-active")}
@@ -124,7 +124,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="app-topbar-right">
-          <Link href="/app" title="Open live dashboard" className="app-network-chip">
+          <Link prefetch={false} href="/app" title="Open live dashboard" className="app-network-chip">
             <i className="dot dot-lime" />
             Demo · Go live ↗
           </Link>
@@ -137,7 +137,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             {privacyMode ? <EyeOff size={17} /> : <Eye size={17} />}
           </button>
-          <Link
+          <Link prefetch={false}
             href="/app/demo/settings"
             className="app-icon-btn"
             aria-label="Settings"
@@ -145,7 +145,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           >
             <Settings size={17} />
           </Link>
-          <Link href="/app/demo/streams/new" className="btn btn-primary btn-sm app-create-btn">
+          <Link prefetch={false} href="/app/demo/streams/new" className="btn btn-primary btn-sm app-create-btn">
             <Plus size={15} />
             Create stream
           </Link>
@@ -211,11 +211,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </div>
 
                     <div className="wallet-menu-links">
-                      <Link href="/app/demo/assets" onClick={() => setWalletMenuOpen(false)}>
+                      <Link prefetch={false} href="/app/demo/assets" onClick={() => setWalletMenuOpen(false)}>
                         <LockKeyhole size={14} />
                         Confidential tokens
                       </Link>
-                      <Link href="/app/demo/settings" onClick={() => setWalletMenuOpen(false)}>
+                      <Link prefetch={false} href="/app/demo/settings" onClick={() => setWalletMenuOpen(false)}>
                         <Settings size={14} />
                         Wallet & privacy settings
                       </Link>
@@ -265,7 +265,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           const Icon = item.icon;
           const active = isActive(item.href);
           return (
-            <Link
+            <Link prefetch={false}
               key={item.href}
               href={item.href}
               className={cn("app-mobile-capsule-item", active && "is-active")}

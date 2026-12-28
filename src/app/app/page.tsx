@@ -1,7 +1,7 @@
 "use client";
 
 import {notice,WalletNotice,preference,disconnected} from "@/lib/wallet";
-import {v2,escrowFor,localId} from "@/lib/deployments";
+import {nextEscrow,versionOf,escrowFor,localId} from "@/lib/deployments";
 import Link from "next/link";
 import {useEffect,useState,useRef} from "react";
 import {ArrowUpRight,ArrowDownLeft,ArrowLeftRight,Wallet,Plus,ShieldCheck,LockKeyhole,RefreshCw,Eye,EyeOff,ExternalLink,ChevronRight,ChevronLeft,Activity,Gauge} from "lucide-react";
@@ -95,7 +95,7 @@ export default function OverviewPage(){
       if(kind==="connect"){disconnected(false);conceal();setAccount(user);setSelected("");return}
       if(!same(user,account)||!stream||!data||!participant)throw new WalletNotice("Reconnect the wallet that owns or sent this stream.");
       const address=escrowFor(BigInt(stream.id));
-      if(!same(data.escrow,v2)||!same(data.token,process.env.NEXT_PUBLIC_ERC7984_ADDRESS))throw new WalletNotice("Unexpected contract configuration.");
+      if(!same(data.escrow,nextEscrow)||!same(data.token,process.env.NEXT_PUBLIC_ERC7984_ADDRESS))throw new WalletNotice("Unexpected contract configuration.");
       const base={address,abi:liveAbi} as const;
       const id=localId(BigInt(stream.id));
       const [current,row,asset,block]=await Promise.all([
@@ -176,7 +176,7 @@ export default function OverviewPage(){
         {streams.map(item=>{
           const info=timing(item,now);
           return <button disabled={busy} key={item.id} aria-pressed={stream?.id===item.id} className="lv-item" onClick={()=>{if(stream?.id!==item.id){conceal();setSelected(item.id);setMessage("");setHash(undefined)}document.getElementById("overview")?.scrollIntoView()}}>
-            <strong>#{item.id}</strong><span>{same(account,item.sender)?"You":shortAddress(item.sender)} → {same(account,item.owner)?"You":shortAddress(item.owner)}</span>
+            <strong>#{item.id} · {versionOf(BigInt(item.id))}</strong><span>{same(account,item.sender)?"You":shortAddress(item.sender)} → {same(account,item.owner)?"You":shortAddress(item.owner)}</span>
             <span>{new Date(item.start*1000).toLocaleString("en-GB",{timeZone:"UTC",dateStyle:"medium",timeStyle:"short"})} UTC</span>
             <StatusBadge status={info.status}/><ChevronRight size={17}/>
           </button>

@@ -7,8 +7,8 @@ async function read(path) {
   return response.json();
 }
 const live=await read('live');
-assert.equal(live.escrow.toLowerCase(),'0xe2ba6f6dc8b92ee20467455e0753678acb4d05b2');
-assert.ok(BigInt(live.count)>=1n);
+assert.equal(live.escrow.toLowerCase(),'0x49fc14e6c905dad517d6eb770e14b7e316410b92');
+assert.ok(BigInt(live.count)>=5n);
 assert.ok(Array.isArray(live.settlements),'Index unavailable');
 for(const item of [...live.streams,...live.settlements]){
   assert.ok(Object.keys(item).every(key=>!/(balance|paid|funded|handle|amount|decrypted)/i.test(key)));
@@ -62,3 +62,13 @@ for(const tx of [
  assert.match(message,/^Indexed events matched .*withdrawal/i);
 }
 console.log("Stream 3 partial withdrawal and remainder indexed.");
+const fourth=(await read("live?id=4")).streams[0];
+assert.equal(fourth.id,"4");assert.equal(fourth.duration,60);
+const fifth=(await read("live?id=5")).streams[0];
+assert.equal(fifth.id,"5");
+assert(fifth.stopped>0&&fifth.stopped<fifth.start);
+for(const tx of [
+ "0x756a132d8f9e6253a97bc69c1eabbdb60db093f4817ae262ad759ff35f535b2b",
+ "0xbcdb6ddbbfd50ab18ed412763758a79ed045fc16f5df5a2d0483943c7a3f6fac"
+])assert.match((await read("settlements?tx="+tx)).message,/^Indexed events matched .*refund/i);
+console.log("V2 #4 and Next #5, including both refund receipts, verified.");

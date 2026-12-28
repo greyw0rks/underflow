@@ -1,4 +1,4 @@
-import {legacy,v2} from "@/lib/deployments";
+import {legacy,v2,nextEscrow} from "@/lib/deployments";
 import {launch} from "@/lib/launch";
 import Link from "next/link";
 import {
@@ -111,7 +111,7 @@ Withdrawable = accrued − previously_withdrawn`}
             <p>
               Paused periods are excluded from active elapsed time. On resume, the effective
               end date extends by the paused duration. Cancellation stops additional accrual,
-              reserves unpaid earned entitlement for the recipient, and requests a refund of unearned tokens. Verify actual payouts separately. V1 and V2 have no retry for a short refund.</p>
+              reserves unpaid earned entitlement for the recipient, and requests a refund of unearned tokens. Verify actual payouts separately. On Next, reveal totals to compare the calculated and actual refunds. The sender can retry a short refund. V1 and V2 have no retry.</p>
             <p>
               Reconcile actual transfers against the funded amount.
             </p>
@@ -186,7 +186,7 @@ Withdrawable = accrued − previously_withdrawn`}
                 <span className="docs-layer-number">02</span>
                 <h3>UNDERFLOW authorization</h3>
                 <p>
-                  V2 senders select existing settlement IDs, a reader, a period and an expiry. A dedicated scope contract delegates access to copies of those payment amounts. The reader signs a permit in their wallet.</p>
+                  Next and V2 senders select existing settlement IDs, a reader, a period and an expiry. A dedicated scope contract delegates access to copies of those payment amounts. The reader signs a permit in their wallet.</p>
               </div>
             </div>
             <p>
@@ -230,10 +230,10 @@ Withdrawable = accrued − previously_withdrawn`}
             <h2>Contracts &amp; network</h2>
             <div className="docs-contract-table">
               <div><span>Network</span><strong>BNB Smart Chain testnet · 97</strong></div>
-              {Object.entries({"Escrow + NFT V2":v2,"Escrow + NFT V1":legacy,cUSDCMock:"0xbD875FBC6048461f703691793049Da082CeF9e78",USDCMock:"0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC"}).map(([name,address])=><div key={name}><span>{name}</span><strong className="mono"><a href={"https://testnet.bscscan.com/address/"+address} target="_blank" rel="noreferrer">{address}</a></strong></div>)}
+              {Object.entries({"Escrow + NFT Next":nextEscrow,"Escrow + NFT V2":v2,"Escrow + NFT V1":legacy,cUSDCMock:"0xbD875FBC6048461f703691793049Da082CeF9e78",USDCMock:"0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC"}).map(([name,address])=><div key={name}><span>{name}</span><strong className="mono"><a href={"https://testnet.bscscan.com/address/"+address} target="_blank" rel="noreferrer">{address}</a></strong></div>)}
             </div>
             <p className="docs-disclaimer">
-              Streams 1 and 2 use V1. Subtract two from later stream numbers for the V2 NFT ID. Partial withdrawals and scoped reports require V2. Use test assets only.</p>
+              Streams 1 and 2 use V1. Streams 3 and 4 use V2. From 5 onward, odd stream IDs use Next and even IDs use V2. New streams open on Next. The stream details show the contract and NFT number. Choose the matching escrow for reports. Use test assets only.</p>
           </section>
 
           <div className="docs-footer-cta">

@@ -4,7 +4,7 @@ import {useState,useEffect,useRef} from "react";
 import {createPublicClient,custom,parseAbi,isAddress,zeroAddress,formatUnits,parseEventLogs,type Address,type Hex} from "viem";
 import {bscTestnet} from "viem/chains";
 import {injected,session,confidential} from "@/lib/wallet";
-import {v2,publicId} from "@/lib/deployments";
+import {v2,nextEscrow,publicId} from "@/lib/deployments";
 import {shortAddress} from "@/lib/format";
 const abi=parseAbi([
  "function paymentCount() view returns(uint256)",
@@ -17,7 +17,7 @@ const abi=parseAbi([
  "function revoke(uint256)",
  "event Granted(uint256 indexed id,address indexed sender,address indexed reader)"
 ]);
-const base={abi,address:v2} as const;
+
 type Payment={id:bigint;stream:bigint;at:number;height:string;refund:boolean;payee:Address;handle:Hex;sender:Address};
 type Grant={id:bigint;sender:Address;reader:Address;scope:Address;created:number;until:number;revoked:number;since:number;through:number;ids:readonly bigint[]};
 const eq=(a:string,b:string)=>a.toLowerCase()===b.toLowerCase();
@@ -26,6 +26,17 @@ const current=(g:Grant,now:number)=>!g.revoked&&now<g.until;
 const ids=(count:bigint,page:number)=>Array.from({length:12},(_,i)=>count-BigInt(page*12+i)).filter(id=>id>0n);
 const time=(s:string)=>Math.floor(Date.parse(s)/1000);
 export function Audit({account,timeout}:{account:Address;timeout:number}){
+ const [locked,setLocked]=useState(false);
+ const [address,setAddress]=useState<Address>(nextEscrow);
+ return <>
+   <label>Report escrow <select disabled={locked} value={address} onChange={e=>setAddress(e.target.value===v2?v2:nextEscrow)}>
+    <option value={nextEscrow}>Next</option><option value={v2}>V2</option>
+   </select></label>
+   <EscrowReports key={address} account={account} timeout={timeout} address={address} lock={setLocked}/>
+ </>;
+}
+function EscrowReports({account,timeout,address,lock}:{account:Address;timeout:number;address:Address;lock:(busy:boolean)=>void}){
+ const base={abi,address} as const;
  const [rows,setRows]=useState<Payment[]>([]),[grants,setGrants]=useState<Grant[]>([]);
  const [reader,setReader]=useState(""),[label,setLabel]=useState(""),[expiry,setExpiry]=useState("");
  const [from,setFrom]=useState(""),[to,setTo]=useState(""),[stream,setStream]=useState("");
@@ -42,12 +53,12 @@ export function Audit({account,timeout}:{account:Address;timeout:number}){
    return ()=>{epoch.current++;document.removeEventListener("visibilitychange",hide)};
  },[]);
  const clear=()=>{epoch.current++;show(undefined)};
- const labelKey=(id:bigint)=>"underflow:97:"+v2+":"+account+":"+id;
+ const labelKey=(id:bigint)=>"underflow:97:"+address+":"+account+":"+id;
  const readClient=()=>createPublicClient({chain:bscTestnet,transport:custom(injected()!)});
  async function payment(c:ReturnType<typeof readClient>,id:bigint):Promise<Payment>{
    const [stream,at,height,refund,payee,handle]=await c.readContract({...base,functionName:"payments",args:[id]});
    const [sender]=await c.readContract({...base,functionName:"streams",args:[stream]});
-   return {id,stream:publicId(stream),at:Number(at),height:String(height),refund,payee,handle,sender};
+   return {id,stream:publicId(stream,address),at:Number(at),height:String(height),refund,payee,handle,sender};
  }
  async function grant(c:ReturnType<typeof readClient>,id:bigint):Promise<Grant>{
    const [sender,reader,scope,created,until,revoked,since,through]=await c.readContract({...base,functionName:"grants",args:[id]});
@@ -86,7 +97,7 @@ export function Audit({account,timeout}:{account:Address;timeout:number}){
  const available=rows.filter(p=>(!stream||String(p.stream)===stream)&&(!from||p.at>=time(from))&&(!to||p.at<=time(to)+59));
  const picked=available.filter(p=>chosen.includes(p.id)).sort((a,b)=>Number(a.id-b.id));
  async function run(action:"grant"|"revoke"|"read",item?:Grant){
-   clear();const start=epoch.current;setHash(undefined);setBusy(true);setMsg("Checking wallet…");
+   clear();const start=epoch.current;setHash(undefined);lock(true);setBusy(true);setMsg("Checking wallet…");
    try{
      const s=await session();
      if(!eq(s.account,account))throw new WalletNotice("Reconnect the original wallet.");
@@ -98,10 +109,10 @@ export function Audit({account,timeout}:{account:Address;timeout:number}){
        const records=await Promise.all(g.ids.map(id=>payment(c,id)));
        const fhe=await confidential(s),transportKeyPair=await fhe.generateTransportKeyPair();
        setMsg("Sign a delegated permit to read the selected payments.");
-       const signedPermit=await fhe.signDecryptionPermit({contractAddresses:[v2],delegatorAddress:g.scope,signer:s.wallet,signerAddress:account,transportKeyPair,startTimestamp:now-30,durationSeconds:86400});
+       const signedPermit=await fhe.signDecryptionPermit({contractAddresses:[address],delegatorAddress:g.scope,signer:s.wallet,signerAddress:account,transportKeyPair,startTimestamp:now-30,durationSeconds:86400});
        const values:bigint[]=[];
        for(const p of records){
-         const result=await fhe.decryptValue({encryptedValue:p.handle,contractAddress:v2,signedPermit,transportKeyPair});
+         const result=await fhe.decryptValue({encryptedValue:p.handle,contractAddress:address,signedPermit,transportKeyPair});
          values.push(BigInt(result.value));
        }
        const latest=await grant(c,g.id);
@@ -111,29 +122,29 @@ export function Audit({account,timeout}:{account:Address;timeout:number}){
      }
      let tx:Hex;
      if(action==="grant"){
-       if(!isAddress(reader)||eq(reader,account)||eq(reader,v2)||reader===zeroAddress||!picked.length||!expiry||time(expiry)<=now)throw new WalletNotice("Choose payments, a different auditor and a future expiry.");
+       if(!isAddress(reader)||eq(reader,account)||eq(reader,address)||reader===zeroAddress||!picked.length||!expiry||time(expiry)<=now)throw new WalletNotice("Choose payments, a different auditor and a future expiry.");
        const since=from?time(from):Math.min(...picked.map(p=>p.at)),through=to?time(to)+59:Math.max(...picked.map(p=>p.at));
-       if(!confirm("Allow "+reader+" to read payments "+picked.map(p=>p.id).join(", ")+" until "+date(time(expiry))+"? The scope and addresses are public. Revocation cannot erase prior disclosures.")){setMsg("Cancelled.");return}
+       if(!confirm("Allow "+reader+" to read "+(address===v2?"V2":"Next")+" payments "+picked.map(p=>p.id).join(", ")+" until "+date(time(expiry))+"? The scope and addresses are public. Revocation cannot erase prior disclosures.")){setMsg("Cancelled.");return}
        tx=await s.wallet.writeContract({...base,account,functionName:"grant",args:[reader,BigInt(since),BigInt(through),BigInt(time(expiry)),picked.map(p=>p.id)]});
      }else{
-       if(!item||!confirm("Revoke grant #"+item.id+" for "+item.reader+"?")){setMsg("Cancelled.");return}
+       if(!item||!confirm("Revoke "+(address===v2?"V2":"Next")+" grant #"+item.id+" for "+item.reader+"?")){setMsg("Cancelled.");return}
        tx=await s.wallet.writeContract({...base,account,functionName:"revoke",args:[item.id]});
      }
      setHash(tx);setMsg("Waiting for confirmation…");
      const receipt=await c.waitForTransactionReceipt({hash:tx});
      if(receipt.status!=="success")throw new WalletNotice("Permission change reverted.");
-     const event=parseEventLogs({abi,logs:receipt.logs,eventName:"Granted"}).find(e=>eq(e.address,v2));
+     const event=parseEventLogs({abi,logs:receipt.logs,eventName:"Granted"}).find(e=>eq(e.address,address));
      if(event&&label) preference(labelKey(event.args.id),label);
      select([]);turn(0);setRevision(v=>v+1);setMsg(event?"Grant confirmed.":"Access revoked.");
      log(event?"Access granted":"Access revoked",event?.args.id??item?.id);
    }catch(e){log(action+" unsuccessful",item?.id);setMsg(notice(e))}
-   finally{setBusy(false)}
+   finally{setBusy(false);lock(false)}
  }
 
  const navigate=(n:number)=>{clear();turn(n);setRows([]);setGrants([]);select([]);setMsg("Reading permissions…")};
  return <section className="lv-panel audit-panel">
    <div className="lv-row"><h2>Auditor access</h2><button className="btn" disabled={busy} onClick={()=>{clear();setRevision(x=>x+1)}}>Refresh grants</button></div>
-   <p>V2 · cUSDCMock · Read-only access to specific payments. Existing grants cannot include future payments. Dates use local time.</p>
+   <p>{address===v2?"V2":"Next"} · cUSDCMock · Read-only access to specific payments. Existing grants cannot include future payments. Dates use local time.</p>
    {rows.length>0&&<details><summary>Grant access to a settlement</summary>
     <fieldset disabled={busy}>
     <div className="test-grid">

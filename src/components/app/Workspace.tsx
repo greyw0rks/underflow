@@ -2,7 +2,7 @@
 
 import {notice,WalletNotice,preference,disconnected} from "@/lib/wallet";
 import { useEffect, useState } from "react";
-import {legacy,v2,escrowFor,localId,publicId} from "@/lib/deployments";
+import {legacy,v2,nextEscrow,versionOf,escrowFor,localId,publicId} from "@/lib/deployments";
 import {CompactLedger} from "./CompactLedger";
 import {Audit} from "./Audit";
 import {Unwrap} from "./Unwrap";
@@ -26,7 +26,7 @@ function localEnd(start:string,minutes:number){
  const d=new Date(Date.parse(start)+minutes*60000);
  return Number.isFinite(+d)?new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16):"";
 }
-const escrow = v2;
+const escrow = nextEscrow;
 const token = "0xbD875FBC6048461f703691793049Da082CeF9e78";
 const standard = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC";
 const delegate = process.env.NEXT_PUBLIC_GOLDSKY_DELEGATE;
@@ -48,6 +48,8 @@ const abi = parseAbi([
   "function open(address,uint64,uint64,uint8,bytes32,bytes) returns (uint256)",
   "function pause(uint256,bool)",
   "function cancel(uint256)",
+  "function refunded(uint256) view returns(bytes32)",
+  "function retryRefund(uint256)",
   "function withdraw(uint256)",
   "function withdrawPartial(uint256,bytes32,bytes)",
   "function safeTransferFrom(address,address,uint256)",
@@ -56,7 +58,7 @@ const abi = parseAbi([
   "event Opened(uint256 indexed id,address indexed sender,address indexed owner)"
 ]);
 type AssetAction = "Mint USDCMock" | "Approve USDCMock" | "Wrap USDCMock";
-type Action = "Reveal balance" | "Reveal portfolio" | "Revoke operator" | AssetAction | "Delegate for one hour" | "Revoke delegation" | "Connect wallet" | "Authorize escrow" | "Create stream" | "Reveal totals" |
+type Action = "Retry refund" | "Revoke V2 operator" | "Reveal balance" | "Reveal portfolio" | "Revoke operator" | AssetAction | "Delegate for one hour" | "Revoke delegation" | "Connect wallet" | "Authorize escrow" | "Create stream" | "Reveal totals" |
   "Withdraw earned" | "Pause" | "Resume" | "Cancel stream" | "Transfer NFT" | "Check index";
 export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boolean}){
   const [account,setAccount]=useState<Address>();
@@ -86,11 +88,12 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
   const [limit,setLimit]=useState("");
   const [available,setAvailable]=useState(0n);
   const paidHandle=useRef<Hex|undefined>(undefined);
+  const [refundCheck,setRefundCheck]=useState<{id:string;handle:Hex}>();
   const [claim,setClaim]=useState<string>();
   const [secret,setSecret]=useState("");
   const [timeout,setTimeoutSeconds]=useState(300);
   const generation=useRef(0);
-  const conceal=()=>{generation.current++;paidHandle.current=undefined;setSecret("");setClaim(undefined);setAvailable(0n);setLimit("")};
+  const conceal=()=>{generation.current++;setRefundCheck(undefined);paidHandle.current=undefined;setSecret("");setClaim(undefined);setAvailable(0n);setLimit("")};
   const same=(a?:string,b?:string)=>!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
   const reload=()=>{conceal();update(n=>n+1)};
   useEffect(()=>{
@@ -155,7 +158,7 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
       client.readContract({...base,functionName:"allowance",args:[account,token]}),
       client.readContract({...base,address:token,functionName:"isOperator",args:[account,escrow]})
     ]).then(([gas,bal,allow,operator])=>{
-      if(active)setInfo(formatUnits(gas,18)+" tBNB   ·   "+formatUnits(bal,6)+" USDCMock   ·   Wrapper allowance "+formatUnits(allow,6)+"   ·   Escrow "+(operator?"authorized":"inactive"));
+      if(active)setInfo(formatUnits(gas,18)+" tBNB   ·   "+formatUnits(bal,6)+" USDCMock   ·   Wrapper allowance "+formatUnits(allow,6)+"   ·   Next escrow "+(operator?"authorized":"inactive"));
     }).catch(()=>{if(active)setInfo("Wallet balance check unavailable. Refresh to retry.")});
     return ()=>{active=false};
   },[account,refresh,mode,all,Math.floor((data?.timestamp??0)/60)]);
@@ -214,7 +217,8 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
         setMessage(action+" confirmed. "+(wrap?"The wrapper received your request.":mint?"Next, approve the wrapper.":"Next, wrap the tokens."));
         return;
       }
-      const escrow=["Create stream","Authorize escrow","Revoke operator"].includes(action)?v2:escrowFor(BigInt(id||"0"));
+      const escrow=action==="Revoke V2 operator"?v2:
+        ["Create stream","Authorize escrow","Revoke operator"].includes(action)?nextEscrow:escrowFor(BigInt(id||"0"));
       if(!configured || !same(account,user)) throw new WalletNotice("Verify configuration and reconnect.");
       if(await client.readContract({address:escrow,abi,functionName:"asset"}) !==
         (await import("viem")).getAddress(token)) throw new WalletNotice("Escrow token mismatch.");
@@ -244,7 +248,8 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
         const signedPermit=await fhe.signDecryptionPermit({contractAddresses:balance?[token]:Array.from(new Set(ids.map(escrowFor))),signer:wallet,signerAddress:user,transportKeyPair,startTimestamp:Number(blockTime)-30,durationSeconds:86400});
         
         const decode=async(encryptedValue:Hex,contractAddress:Address=contract)=>BigInt(encryptedValue)===0n?0n:BigInt((await fhe.decryptValue({encryptedValue,contractAddress,transportKeyPair,signedPermit})).value);
-        let result="",claimable=0n;
+        let result="",claimable=0n,expected=0n;
+        let pending: {id:string;handle:Hex}|undefined;
         if(balance){
           const handle=await client.readContract({address:token,abi,functionName:"confidentialBalanceOf",args:[user]});
           result=formatUnits(await decode(handle),6)+" cUSDCMock";
@@ -256,11 +261,20 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
             const split=entitlement(f,p,row[1],row[2],row[3],row[4],blockTime);
             due+=split.due;refund+=split.refund;
           }
-          claimable=action==="Reveal totals"?due:0n;
+          claimable=action==="Reveal totals"?due:0n;expected=refund;
           result=(ids.length===1?"Stream #"+ids[0]:ids.length+" participant streams")+" · Funded "+formatUnits(funded,6)+" · Withdrawn "+formatUnits(paid,6)+" · Accrued unpaid "+formatUnits(due,6)+(rows.some(row=>row[4])?" · Calculated refund "+formatUnits(refund,6):"")+" cUSDCMock";
+        }
+        if(action==="Reveal totals"&&escrow===nextEscrow&&rows[0][4]&&same(rows[0][0],user)){
+          const handle=await client.readContract({address:escrow,abi,functionName:"refunded",args:[stream]});
+          if(!BigInt(handle))throw new WalletNotice("Refund state unavailable. Retry later.");
+          const actual=await decode(handle,escrow);
+          if(actual>expected)throw new WalletNotice("Unexpected refund totals. Refresh before continuing.");
+          result+=" · Refunded "+formatUnits(actual,6)+" · Remaining "+formatUnits(expected-actual,6)+" cUSDCMock";
+          if(actual<expected)pending={id,handle};
         }
         const owners=await Promise.all(ids.map(stream=>client.readContract({address:escrowFor(stream),abi,functionName:"ownerOf",args:[localId(stream)]})));
         if(!same((await wallet.getAddresses())[0],user)||await client.getChainId()!==97||owners.some((o,i)=>!same(o,user)&&!same(rows[i][0],user))||epoch!==generation.current||document.hidden)throw new WalletNotice("Wallet or view changed. Reveal again.");
+        setRefundCheck(pending);
         if(claimable){paidHandle.current=rows[0][7];setClaim(id);setAvailable(claimable)}setSecret(result);setMessage("Private snapshot at the time of signing.");return;
       }
 
@@ -280,25 +294,37 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
         if(action==="Transfer NFT"&&(!(terms[5]&4)||elapsed>=terms[2]))throw new WalletNotice("This stream cannot be transferred.");
         if(action==="Cancel stream"&&(!(terms[5]&2)||elapsed>=terms[2]))throw new WalletNotice("This stream cannot be cancelled.");
         if(terms[4]&&action!=="Withdraw earned")throw new WalletNotice("This stream has already been cancelled.");
-        if(action==="Withdraw earned"&&limit&&(escrow!==v2||!/^\d+(\.\d{1,6})?$/.test(limit)||parseUnits(limit,6)<=0n||parseUnits(limit,6)>available))throw new WalletNotice("Enter a positive amount within the revealed earnings, up to six decimals.");
+        if(action==="Withdraw earned"&&limit&&(escrow===legacy||!/^\d+(\.\d{1,6})?$/.test(limit)||parseUnits(limit,6)<=0n||parseUnits(limit,6)>available))throw new WalletNotice("Enter a positive amount within the revealed earnings, up to six decimals.");
         if(action==="Withdraw earned"&&!confirm("Withdraw "+(limit?"up to "+limit:"all accrued unpaid")+" cUSDCMock on stream #"+id+" to "+user+"?")){setMessage("Request cancelled.");return}
       }
       let tx:Hex;
-      if(action==="Revoke operator"){
+      if(action==="Retry refund"){
+        if(escrow!==nextEscrow||refundCheck?.id!==id)throw new WalletNotice("Reveal the remaining refund first.");
+        const [terms,handle]=await Promise.all([
+          client.readContract({...base,functionName:"streams",args:[stream]}),
+          client.readContract({...base,functionName:"refunded",args:[stream]})
+        ]);
+        if(!same(terms[0],user)||!terms[4]||handle!==refundCheck.handle||document.hidden||generation.current!==epoch)
+          throw new WalletNotice("Refund changed. Reveal the latest totals.");
+        if(!confirm("Retry only the remaining refund on Next stream #"+id+"? This uses testnet gas."))return;
+        tx=await wallet.writeContract({...base,functionName:"retryRefund",args:[stream]});
+      }else if(action==="Revoke operator"||action==="Revoke V2 operator"){
         tx=await wallet.writeContract({...base,address:token,functionName:"setOperator",args:[escrow,0]});
       }else if(action==="Authorize escrow"){
-        if(!confirm("Allow this escrow to transfer your confidential tokens for 10 minutes? This operator permission has no amount limit.")){setMessage("Request cancelled.");return;}
+        if(!confirm("Allow the Next escrow to transfer your confidential tokens for 10 minutes? This operator permission has no amount limit.")){setMessage("Request cancelled.");return;}
         tx=await wallet.writeContract({...base,address:token,functionName:"setOperator",args:[escrow,Number(blockTime)+600]});
       }else if(action==="Create stream"){
         if(!await client.readContract({address:token,abi,functionName:"isOperator",args:[user,escrow]}))throw new WalletNotice("Authorize the escrow first.");
-        if(!isAddress(recipient)||[legacy,v2,token,standard,acl].some(a=>same(recipient,a))||recipient===zeroAddress||same(user,recipient))throw new WalletNotice("Enter a different recipient wallet.");
+        if(!isAddress(recipient)||[legacy,v2,nextEscrow,token,standard,acl].some(a=>same(recipient,a))||recipient===zeroAddress||same(user,recipient))throw new WalletNotice("Enter a different recipient wallet.");
         if(!/^\d+(\.\d{1,6})?$/.test(amount)||parseUnits(amount,6)<=0n||parseUnits(amount,6)>=2n**64n)throw new WalletNotice("Enter a positive uint64 amount with up to six decimals.");
+        if(+minutes>52560000)throw new WalletNotice("Maximum duration is 36,500 days.");
         if(!Number.isSafeInteger(+minutes)||+minutes<1)throw new WalletNotice("Enter whole minutes.");
         const begins=start?Math.floor(Date.parse(start)/1000):0;
         if(vesting&&(!start||flags!==0))throw new WalletNotice("Set the agreed vesting start with all rights locked.");
         if(start && !(begins>Number(blockTime)))throw new WalletNotice("Choose a future start.");
+        if(begins>Number(blockTime)+3153600000)throw new WalletNotice("Start must be within 36,500 days.");
         const code=await client.getCode({address:recipient});
-        if(code&&code!=="0x"&&!confirm("Contract recipient. This escrow cannot check whether the contract can manage a stream NFT. Funds may become inaccessible. Continue?")){setMessage("Cancelled.");return}
+        if(code&&code!=="0x"&&!confirm("Contract recipient. Next checks NFT receipt but cannot confirm the contract can manage a stream. Funds may become inaccessible. Continue?")){setMessage("Cancelled.");return}
         if(!confirm("Create a stream for "+recipient+" starting "+(begins?new Date(begins*1000).toISOString():"on confirmation")+" for "+minutes+" minutes? Rights include "+(["pause","cancel","transfer"].filter((_,i)=>flags&(1<<i)).join(", ")||"none")+". Sign a one-day permit to check your confidential balance first.")){setMessage("Cancelled.");return}
         setMessage("Checking your confidential balance…");
         const fhe=await confidential(s);
@@ -319,7 +345,7 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
         const proof=await fhe.encryptValue({contractAddress:escrow,userAddress:user,value:{type:"uint64",value:parseUnits(limit,6)}});
         tx=await wallet.writeContract({...base,functionName:"withdrawPartial",args:[stream,proof.encryptedValue,proof.inputProof]});
       }else if(action==="Transfer NFT"){
-        if(!isAddress(newOwner)||same(user,newOwner)||[legacy,v2,token,standard,acl].some(a=>same(newOwner,a))||newOwner===zeroAddress)throw new WalletNotice("Enter a different owner address.");
+        if(!isAddress(newOwner)||same(user,newOwner)||[legacy,v2,nextEscrow,token,standard,acl].some(a=>same(newOwner,a))||newOwner===zeroAddress)throw new WalletNotice("Enter a different owner address.");
         if(!confirm("Transfer stream #"+id+" and all unclaimed rights to "+newOwner+"? The new owner can see total funding and withdrawals, including earlier payouts. Previous owners may retain access to earlier encrypted values.")){setMessage("Request cancelled.");return;}
         tx=await wallet.writeContract({...base,functionName:"safeTransferFrom",args:[user,newOwner,stream]});
       }else if(action==="Pause"||action==="Resume"){
@@ -333,8 +359,8 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
       if(receipt.status!=="success")throw new WalletNotice("Transaction reverted.");
       const {parseEventLogs}=await import("viem");
       const opened=parseEventLogs({abi,logs:receipt.logs,eventName:"Opened"}).find(l=>l.address.toLowerCase()===escrow.toLowerCase());
-      if(opened){setId(String(publicId(opened.args.id)));setMessage("Stream #"+publicId(opened.args.id)+" created. Open it to verify funding.");return}
-      setSettlement(action==="Cancel stream"||action==="Withdraw earned");
+      if(opened){setId(String(publicId(opened.args.id,nextEscrow)));setMessage("Stream #"+publicId(opened.args.id,nextEscrow)+" created. Open it to verify funding.");return}
+      setSettlement(action==="Retry refund"||action==="Cancel stream"||action==="Withdraw earned");
       if(action==="Transfer NFT")setNewOwner("");
       setMessage(action==="Transfer NFT"?"NFT transferred. The new owner can claim unpaid earnings.":
         action==="Cancel stream"?"Cancelled. Check the indexed refund and verify your wallet balance.":
@@ -381,8 +407,8 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
           {activity&&!!data?.unverified&&<p role="status">{data.unverified} indexed transfers could not be verified and are omitted. Refresh to retry.</p>}
           <div className="workspace-filter"><input type="search" aria-label="Search current page" placeholder={activity?"Search by type, address, hash or ID":"Search streams"} value={filter} disabled={busy} onChange={e=>{conceal();setFilter(e.target.value)}}/>
             {!activity&&<select aria-label="Filter streams" value={scope} disabled={busy} onChange={e=>{conceal();setScope(e.target.value)}}>{["All","Incoming","Outgoing","active","scheduled","paused","completed","cancelled"].map(s=><option key={s}>{s}</option>)}</select>}</div>
-          {activity?payments.map(r=><div key={r.hash+r.log} className="lv-item"><Link href={"/app/streams/"+r.id}>#{r.id}</Link><span>{r.kind} · {shortAddress(r.beneficiary)}</span><span>Block {r.block}</span><a className="lv-match" href={"https://testnet.bscscan.com/tx/"+r.hash} target="_blank" rel="noreferrer">Receipt ↗</a></div>):
-          selected.map(r=><Link className="lv-item" key={r.id} href={"/app/streams/"+r.id}><strong>#{r.id}</strong><span>{shortAddress(r.sender)} → {shortAddress(r.owner)}</span><span>{new Date(r.start*1000).toLocaleString()}</span><StatusBadge status={timing(r,data!.timestamp).status}/>↗</Link>)}
+          {activity?payments.map(r=><div key={r.hash+r.log} className="lv-item"><Link href={"/app/streams/"+r.id}>#{r.id} · {r.version}</Link><span>{r.kind} · {shortAddress(r.beneficiary)}</span><span>Block {r.block}</span><a className="lv-match" href={"https://testnet.bscscan.com/tx/"+r.hash} target="_blank" rel="noreferrer">Receipt ↗</a></div>):
+          selected.map(r=><Link className="lv-item" key={r.id} href={"/app/streams/"+r.id}><strong>#{r.id} · {versionOf(BigInt(r.id))}</strong><span>{shortAddress(r.sender)} → {shortAddress(r.owner)}</span><span>{new Date(r.start*1000).toLocaleString()}</span><StatusBadge status={timing(r,data!.timestamp).status}/>↗</Link>)}
           {!rows.length&&<p>{problem?"Data unavailable.":!data?"Reading BSC…":activity&&data.settlements===null?"Index unavailable.":!account&&["Incoming","Outgoing"].includes(scope)?"Connect a wallet to use this filter.":"No matches on this page."}</p>}
           {(page>0||hasNext)&&<div className="lv-actions"><button disabled={!page||busy} onClick={()=>{conceal();setPage(page-1)}}>Newer</button>Page {page+1}<button disabled={!hasNext||busy} onClick={()=>{conceal();setPage(page+1)}}>Older</button></div>}
         </section></>}
@@ -396,17 +422,17 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
         {button("Mint USDCMock")}{button("Approve USDCMock")}{button("Wrap USDCMock",true)}
       </section>}
       {(mode==="Assets"||all)&&<Unwrap account={account} key={account||"offline"} reload={reload}/>}
-      {insights&&(account?<Audit account={account} timeout={timeout} key={account}/>:<section className="lv-panel"><h2>Auditor access</h2><p>Connect a finance or auditor wallet to manage and read scoped V2 settlement reports.</p></section>)}
+      {insights&&(account?<Audit account={account} timeout={timeout} key={account}/>:<section className="lv-panel"><h2>Auditor access</h2><p>Connect a finance or auditor wallet to manage and read scoped Next and V2 settlement reports.</p></section>)}
       {(mode==="Settings"||all)&&<><section className="lv-panel"><h2>Privacy and permissions</h2>
         <label>Hide decrypted amounts on this device after <select value={timeout} onChange={e=>{setTimeoutSeconds(Number(e.target.value));preference("liveTimeout",e.target.value)}}><option value={60}>1 minute</option><option value={300}>5 minutes</option></select></label>
         <p>Hiding amounts clears the display. A signed decryption permit lasts one day.</p>
-        {button("Revoke operator")}
+        <p>The current escrow is Next. Earlier V2 permissions are separate.</p>{button("Revoke operator")}{button("Revoke V2 operator")}
       </section><section className="lv-panel"><h2>Goldsky delegation</h2><p>{account?(access||"Checking permission…"):"Connect to check access."}</p><p>{delegate}</p>
         <p>Optional access covers eligible cUSDCMock data for this wallet, including past transfers and balances. Revocation cannot erase retrieved records.</p>
         {button("Delegate for one hour")}{button("Revoke delegation")}
       </section></>}
       {detail&&current&&status&&<div className="lv-grid"><div className="lv-hero">
-        <div className="lv-kicker">PARTICIPANTS · {BigInt(current.id)>2n?"V2":"V1"} NFT #{String(localId(BigInt(current.id)))}</div><p>Sender<br/><a href={"https://testnet.bscscan.com/address/"+current.sender} target="_blank" rel="noreferrer">{shortAddress(current.sender,10,8)} ↗</a></p><p>Owner<br/><a href={"https://testnet.bscscan.com/address/"+current.owner} target="_blank" rel="noreferrer">{shortAddress(current.owner,10,8)} ↗</a></p>
+        <div className="lv-kicker">PARTICIPANTS · {versionOf(BigInt(current.id))} NFT #{String(localId(BigInt(current.id)))}</div><p>Sender<br/><a href={"https://testnet.bscscan.com/address/"+current.sender} target="_blank" rel="noreferrer">{shortAddress(current.sender,10,8)} ↗</a></p><p>Owner<br/><a href={"https://testnet.bscscan.com/address/"+current.owner} target="_blank" rel="noreferrer">{shortAddress(current.owner,10,8)} ↗</a></p>
         <p>{["Pausable","Cancelable","Transferable"].filter((_,i)=>current.flags&(1<<i)).join(" · ")||"Fixed terms"}</p>
         </div><div className="lv-paper"><StatusBadge status={status.status}/><div className="lv-percent">{Math.floor(status.percent)}%</div>
         <div className="lv-track"><div style={{width:status.percent+"%"}}/></div><p>{status.elapsed} / {current.duration} seconds · Effective start {new Date(current.start*1000).toLocaleString()}</p>
@@ -414,7 +440,7 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
         <a href={"https://testnet.bscscan.com/nft/"+escrowFor(BigInt(current.id))+"/"+localId(BigInt(current.id))} target="_blank" rel="noreferrer">View stream NFT ↗</a></div></div>}
       {(form||detail)&&<fieldset id="create" disabled={busy}>
         <div className="test-grid">{form&&<article>
-          <h2>{vesting?"Fund a vesting allocation":"Fund a stream"}</h2>
+          <h2>{vesting?"Fund a vesting allocation":"Fund a stream · Next"}</h2>
           {vesting&&<p>Launch · Fixed cUSDCMock terms. The full funded balance vests linearly. No pause, cancellation or transfer. Verify the deposit after confirmation.</p>}
           <label>Recipient<input placeholder="0x…" value={recipient} onChange={e=>setRecipient(e.target.value.trim())}/></label>
           <label>cUSDCMock amount<input type="password" autoComplete="off" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
@@ -433,12 +459,14 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
           {(all||sender)&&<><h3>Sender controls</h3>
           {(all||!current?.paused)&&button("Pause",false,detail&&(!(current!.flags&1)||status?.status!=="active"))}
           {(all||!!current?.paused)&&button("Resume",false,detail&&!(current!.flags&1))}
-          {button("Cancel stream",false,detail&&(!enabled||!(current!.flags&2)))}</>}
+          {button("Cancel stream",false,detail&&(!enabled||!(current!.flags&2)))}
+          {current?.stopped&&escrowFor(BigInt(current.id))===nextEscrow?<p>Reveal totals to check the actual refund. Retry is available only for an unpaid remainder.</p>:null}
+          {refundCheck?.id===id&&button("Retry refund")}</>}
           {(all||owner&&enabled&&!!(current!.flags&4))&&<><label>New NFT owner<input placeholder="0x…" value={newOwner} onChange={e=>setNewOwner(e.target.value.trim())}/></label>{button("Transfer NFT")}</>}
           <Link className="lv-manage" href="/app/activity">View indexed activity ↗</Link>
         </article>}</div>
       </fieldset>}
-      <footer><span>Experimental · Test tokens only</span><a href={"https://testnet.bscscan.com/address/"+(detail&&current?escrowFor(BigInt(current.id)):v2)} target="_blank" rel="noreferrer">Escrow ↗</a><Link href="/app/demo">Simulated workspace ↗</Link></footer>
+      <footer><span>Experimental · Test tokens only</span><a href={"https://testnet.bscscan.com/address/"+(detail&&current?escrowFor(BigInt(current.id)):nextEscrow)} target="_blank" rel="noreferrer">Escrow ↗</a><Link href="/app/demo">Simulated workspace ↗</Link></footer>
     </main></div>
 }
 

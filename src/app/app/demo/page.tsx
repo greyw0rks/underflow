@@ -64,7 +64,8 @@ export default function OverviewPage() {
     notify,
     auditorGranted,
   } = useApp();
-  const now = useNow(true, 500);
+  const now = useNow(true, 1000);
+  const instant = useMemo(() => new Date(now), [now]);
   const [refreshing, setRefreshing] = useState(false);
 
   const personalStreams = useMemo(
@@ -80,7 +81,7 @@ export default function OverviewPage() {
 
   const metricsRows = incoming.map((stream) => ({
     stream,
-    metrics: getStreamMetrics(stream, new Date(now)),
+    metrics: getStreamMetrics(stream, instant),
   }));
   const activeIncoming = metricsRows.filter(({ stream }) => stream.status === "active");
   const totalConfirmedAccrued = metricsRows.reduce((sum, row) => sum + row.metrics.accrued, 0);
@@ -127,7 +128,7 @@ export default function OverviewPage() {
           </p>
         </div>
         <div className="page-heading-actions">
-          {process.env.NODE_ENV==="development"&&<Link className="btn btn-dark-outline btn-sm" href="/app/demo/launch">Launch demo ↗</Link>}
+          {process.env.NODE_ENV==="development"&&<Link prefetch={false} className="btn btn-dark-outline btn-sm" href="/app/demo/launch">Launch demo ↗</Link>}
           <button
             type="button"
             className="btn btn-dark-outline btn-sm"
@@ -137,7 +138,7 @@ export default function OverviewPage() {
             <RefreshCw size={14} className={refreshing ? "spin" : undefined} />
             Refresh
           </button>
-          <Link href="/app/demo/streams/new" className="btn btn-primary btn-sm">
+          <Link prefetch={false} href="/app/demo/streams/new" className="btn btn-primary btn-sm">
             <Plus size={15} />
             Create stream
           </Link>
@@ -191,11 +192,11 @@ export default function OverviewPage() {
           </div>
 
           <div className="earnings-hero-actions">
-            <Link href="/app/demo/streams?tab=incoming" className="btn btn-primary">
+            <Link prefetch={false} href="/app/demo/streams?tab=incoming" className="btn btn-primary">
               Withdraw earnings
               <ArrowRight size={16} />
             </Link>
-            <Link href="/app/demo/streams" className="btn btn-dark-outline">
+            <Link prefetch={false} href="/app/demo/streams" className="btn btn-dark-outline">
               View streams
             </Link>
           </div>
@@ -237,11 +238,11 @@ export default function OverviewPage() {
           </div>
 
           <div className="balance-panel-actions">
-            <Link href="/app/demo/assets" className="btn btn-dark-outline btn-sm btn-full">
+            <Link prefetch={false} href="/app/demo/assets" className="btn btn-dark-outline btn-sm btn-full">
               <Wallet size={15} />
               Manage tokens
             </Link>
-            <Link href="/app/demo/assets" className="app-icon-btn app-icon-btn-dark" aria-label="Token details">
+            <Link prefetch={false} href="/app/demo/assets" className="app-icon-btn app-icon-btn-dark" aria-label="Token details">
               <ArrowUpRight size={16} />
             </Link>
           </div>
@@ -272,7 +273,7 @@ export default function OverviewPage() {
             <p className="micro-label">Active schedule</p>
             <h3>What is flowing now</h3>
           </div>
-          <Link href="/app/demo/streams" className="text-link">
+          <Link prefetch={false} href="/app/demo/streams" className="text-link">
             Open directory
             <ArrowUpRight size={14} />
           </Link>
@@ -287,13 +288,13 @@ export default function OverviewPage() {
           </div>
           <div className="schedule-rows">
             {personalStreams.slice(0, 4).map((stream) => {
-              const progress = getStreamProgress(stream, new Date(now));
+              const progress = getStreamProgress(stream, instant);
               const counterparty =
                 directionForWallet(stream, role) === "incoming"
                   ? stream.senderName
                   : stream.recipientName;
               return (
-                <Link
+                <Link prefetch={false}
                   key={stream.id}
                   href={`/app/demo/streams/${stream.id}`}
                   className="schedule-row"
@@ -331,7 +332,7 @@ export default function OverviewPage() {
               <p className="micro-label">Stream directory</p>
               <h3>Active agreements</h3>
             </div>
-            <Link href="/app/demo/streams" className="text-link text-link-dark">
+            <Link prefetch={false} href="/app/demo/streams" className="text-link text-link-dark">
               View all
               <ArrowUpRight size={14} />
             </Link>
@@ -350,13 +351,13 @@ export default function OverviewPage() {
               </thead>
               <tbody>
                 {personalStreams.slice(0, 5).map((stream) => {
-                  const progress = getStreamProgress(stream, new Date(now));
-                  const metrics = getStreamMetrics(stream, new Date(now));
+                  const progress = getStreamProgress(stream, instant);
+                  const metrics = getStreamMetrics(stream, instant);
                   const direction = directionForWallet(stream, role);
                   return (
                     <tr key={stream.id}>
                       <td>
-                        <Link href={`/app/demo/streams/${stream.id}`} className="table-stream-link">
+                        <Link prefetch={false} href={`/app/demo/streams/${stream.id}`} className="table-stream-link">
                           <span className="stream-number mono">#{stream.id}</span>
                           <span>{stream.label ?? "Confidential stream"}</span>
                         </Link>
@@ -414,7 +415,7 @@ export default function OverviewPage() {
               {QUICK_CARDS.map((action) => {
                 const Icon = action.icon;
                 return (
-                  <Link key={action.label} href={action.href} className="quick-action">
+                  <Link prefetch={false} key={action.label} href={action.href} className="quick-action">
                     <span>
                       <Icon size={16} />
                     </span>
@@ -444,7 +445,7 @@ export default function OverviewPage() {
                       : "Open Insights to inspect your permission status or request access."}
                   </p>
                 </div>
-                <Link href="/app/demo/insights" className="btn btn-primary btn-sm btn-full">
+                <Link prefetch={false} href="/app/demo/insights" className="btn btn-primary btn-sm btn-full">
                   Open Insights
                 </Link>
               </>
@@ -461,7 +462,7 @@ export default function OverviewPage() {
                     at any time.
                   </p>
                 </div>
-                <Link href="/app/demo/insights" className="btn btn-secondary btn-sm btn-full">
+                <Link prefetch={false} href="/app/demo/insights" className="btn btn-secondary btn-sm btn-full">
                   Open Insights
                   <ArrowUpRight size={15} />
                 </Link>
@@ -477,7 +478,7 @@ export default function OverviewPage() {
             <p className="micro-label">Recent activity</p>
             <h3>Latest financial actions</h3>
           </div>
-          <Link href="/app/demo/activity" className="text-link">
+          <Link prefetch={false} href="/app/demo/activity" className="text-link">
             Full history
             <ArrowUpRight size={14} />
           </Link>

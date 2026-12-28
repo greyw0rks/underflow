@@ -217,3 +217,33 @@ test("72 hourly relayer failures leave no result, recovery accepts only a signed
  await assert.rejects(launchProof(async()=>({...ok(false),checkSignaturesArgs:{decryptionProof:"0x"}})),/Invalid/);
  for(const value of [true,false])assert.deepEqual(await launchProof(async()=>ok(value)),{success:value,signature:"0x0123"});
 });
+
+import {directory,nextEscrow} from "../src/lib/deployments.ts";
+test("public links stay stable as either escrow grows and pages skip unused IDs",()=>{
+ for(const b of [2n,3n,8n,20n])for(const n of [0n,1n,5n,21n]){
+   const view=directory(b,n),expected=[1n,2n];
+   for(const [address,count] of [[v2,b],[nextEscrow,n]])for(let i=1n;i<=count;i++){
+     const id=publicId(i,address);expected.push(id);
+     assert.equal(escrowFor(id),address);assert.equal(localId(id),i);
+   }
+   expected.sort((a,b)=>Number(b-a));
+   assert.deepEqual(Array.from({length:5},(_,page)=>view.page(page)).flat(),expected);
+   assert.equal(view.count,BigInt(expected.length));
+   for(let i=0n;i<50n;i++)assert.equal(view.has(i),expected.includes(i));
+ }
+ assert.deepEqual(directory(2n,1n).page(0),[5n,4n,3n,2n,1n]);
+});
+
+import {incident} from "./p1/incident.mjs";
+test("one bot issue per incident and close only the bot's matching thread on recovery",()=>{
+ const opened=incident("failure",[],"log");
+ assert.equal(opened.method,"POST");
+ const existing={...opened.fields,user:{login:"github-actions[bot]"},number:91};
+ const unrelated={...existing,user:{login:"someone-else"},number:33};
+ assert.equal(incident("failure",[existing],"retry"),null);
+ assert.equal(incident("success",[unrelated],"ok"),null);
+ const recovery=incident("success",[unrelated,existing],"ok");
+ assert.equal(recovery.path,"/91");
+ assert.equal(recovery.fields.state,"closed");
+ assert.equal(incident("cancelled",[existing],"stop"),null);
+});

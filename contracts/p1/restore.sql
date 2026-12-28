@@ -20,7 +20,7 @@ CREATE TEMP TABLE verified (LIKE underflow_recovery.receipts INCLUDING ALL) ON C
 INSERT INTO verified
 SELECT * FROM jsonb_populate_recordset(NULL::underflow_recovery.receipts,(SELECT string_agg(line,' ')::jsonb FROM snapshot));
 DO $$ BEGIN
-  IF (SELECT count(*) FROM verified)<34 THEN RAISE EXCEPTION 'Incomplete snapshot'; END IF;
+  IF (SELECT count(*) FROM verified)<37 THEN RAISE EXCEPTION 'Incomplete snapshot'; END IF;
 END $$;
 LOCK TABLE underflow_recovery.receipts IN EXCLUSIVE MODE;
 DELETE FROM underflow_recovery.receipts;

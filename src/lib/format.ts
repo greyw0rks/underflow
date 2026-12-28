@@ -8,15 +8,30 @@ export function shortAddress(address: string, leading = 4, trailing = 4) {
   return `${address.slice(0, leading + 2)}…${address.slice(-trailing)}`;
 }
 
+// Reuse formatters while the dashboard clock advances. Bound caller-defined options.
+const numbers=new Map<string,Intl.NumberFormat>();
+const dates=new Map<string,Intl.DateTimeFormat>();
+function formatter<T>(cache: Map<string,T>, options:object, create:()=>T){
+  const key=JSON.stringify(options);
+  const current=cache.get(key);
+  if(current)return current;
+  const next=create();
+  if(cache.size>=32)cache.clear();
+  cache.set(key,next);
+  return next;
+}
+const numberFormat=(options:Intl.NumberFormatOptions)=>formatter(numbers,options,()=>new Intl.NumberFormat("en-US",options));
+const dateFormat=(options:Intl.DateTimeFormatOptions)=>formatter(dates,options,()=>new Intl.DateTimeFormat("en-US",options));
+
 export function formatNumber(value: number, decimals = 2) {
-  return new Intl.NumberFormat("en-US", {
+  return numberFormat({
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(value);
 }
 
 export function formatCurrency(value: number, decimals = 2) {
-  return new Intl.NumberFormat("en-US", {
+  return numberFormat({
     style: "currency",
     currency: "USD",
     minimumFractionDigits: decimals,
@@ -25,7 +40,7 @@ export function formatCurrency(value: number, decimals = 2) {
 }
 
 export function formatCompact(value: number) {
-  return new Intl.NumberFormat("en-US", {
+  return numberFormat({
     notation: "compact",
     maximumFractionDigits: 1,
   }).format(value);
@@ -39,14 +54,14 @@ export function formatDate(
     year: "numeric",
   },
 ) {
-  return new Intl.DateTimeFormat("en-US", {
+  return dateFormat({
     timeZone: "UTC",
     ...options,
   }).format(new Date(input));
 }
 
 export function formatDateTime(input: string | Date) {
-  return new Intl.DateTimeFormat("en-US", {
+  return dateFormat({
     timeZone: "UTC",
     month: "short",
     day: "numeric",

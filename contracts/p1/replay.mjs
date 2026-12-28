@@ -6,7 +6,7 @@ import { createPublicClient, http, parseAbi, parseEventLogs } from "viem";
 import { bscTestnet } from "viem/chains";
 import { matchActivity } from "../../src/lib/settlement.ts";
 import { reconcileLaunch } from "../../src/lib/launch-receipts.ts";
-import { legacy, v2 } from "../../src/lib/deployments.ts";
+import { legacy, v2, nextEscrow } from "../../src/lib/deployments.ts";
 import { launch, cash } from "../../src/lib/launch.ts";
 import history from "./history.json" with { type: "json" };
 const client = createPublicClient({
@@ -84,7 +84,7 @@ async function main() {
     ),
   ];
   const recovered = new Map(),
-    counts = { v1: 0, v2: 0, launch: 0 },
+    counts = { v1: 0, v2: 0, next: 0, launch: 0 },
     opened = new Set(),
     payments = new Set(),
     rounds = new Set();
@@ -119,10 +119,11 @@ async function main() {
     for (const [version, address] of [
       ["v1", legacy],
       ["v2", v2],
+      ["next", nextEscrow],
     ]) {
       for (const event of matchActivity(receipt, rows, address, cash)) {
         if (event.kind === "opened") opened.add(version + ":" + event.id);
-        if (version === "v2" && event.payment) payments.add(event.payment);
+        if (event.payment) payments.add(version + ":" + event.payment);
         save(version, event);
       }
     }
@@ -140,17 +141,21 @@ async function main() {
       functionName,
       blockNumber: head.number - 1n,
     });
-  const [a, b, p, n] = await Promise.all([
+  const [a, b, p, n, d, q] = await Promise.all([
     total(legacy),
     total(v2),
     total(v2, "paymentCount"),
     total(launch),
+    total(nextEscrow),
+    total(nextEscrow, "paymentCount"),
   ]);
   const gaps = [];
   for (const [prefix, size, seen] of [
     ["v1:", a, opened],
     ["v2:", b, opened],
-    ["", p, payments],
+    ["v2:", p, payments],
+    ["next:", d, opened],
+    ["next:", q, payments],
     ["", n, rounds],
   ])
     for (let i = 1n; i <= size; i++)

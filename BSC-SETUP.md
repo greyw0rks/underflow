@@ -1,5 +1,8 @@
 # Underflow on BSC testnet
 
+**Current dashboard.** New streams use Next. See [P1](P1.md) for version routing, hourly monitoring and the recovery drill. The Goldsky filter includes the Next escrow and was replayed from block 151119398 with the prior rows retained. The sections below record earlier deployment stages.
+
+
 The local dashboard is at http://localhost:3030/app. Wallet actions are at /testnet and the local simulation is at /app/demo. Do not send mainnet funds to either wallet. This experimental escrow is unaudited.
 
 ## Prepared on this machine
@@ -42,24 +45,24 @@ The [live dashboard](http://localhost:3030/app) reads BSC testnet without a wall
 
 With Next running on port 3030, run `node contracts/check-dashboard.mjs` to verify the live escrow, public response fields and stream 1 withdrawal receipt. It requires no wallet signature and sends no transactions.
 
-## Vercel production
+## Render production
 
-The [dashboard](https://underflow-theta.vercel.app/app) and [wallet actions](https://underflow-theta.vercel.app/testnet) run on the greyw0rks-projects/underflow Hobby project. Production uses BSC testnet chain 97. The deployment was uploaded directly from this folder. Changes require a fresh deployment.
+The [dashboard](https://underflow-g9jg.onrender.com/app) and [wallet actions](https://underflow-g9jg.onrender.com/testnet) run on the free Render service linked to the main branch. Production uses BSC testnet chain 97. Changes require a fresh deployment.
 
-Run `UNDERFLOW_ORIGIN=https://underflow-theta.vercel.app node contracts/check-dashboard.mjs` for a read-only production check. The production secrets are DATABASE_URL for the receipt view and BSC_TESTNET_RPC_URL. Only the escrow, token and delegate addresses are public configuration. Keep wallet keys and database writer credentials off Vercel.
+Run `UNDERFLOW_ORIGIN=https://underflow-g9jg.onrender.com node contracts/check-dashboard.mjs` for a read-only production check. The production secrets are DATABASE_URL for the receipt view and BSC_TESTNET_RPC_URL. Only the escrow, token and delegate addresses are public configuration. Keep wallet keys and database writer credentials off Vercel.
 
 ## Live workspace
 
-- [Assets](https://underflow-theta.vercel.app/app/assets) reads tBNB, public mock tokens, allowance and escrow operator status from the connected wallet. Sign to reveal cUSDCMock. Mint, approve and wrap are separate transactions with public amounts.
-- [Streams](https://underflow-theta.vercel.app/app/streams) lists twelve agreements per page. Filters and CSV downloads apply to the current page. [Create](https://underflow-theta.vercel.app/app/streams/new) requires a funded test wallet and time-limited operator authorization. Verify funding after creation. [Stream details](https://underflow-theta.vercel.app/app/streams/1) uses the stream's flags, schedule and current wallet for controls.
-- [Activity](https://underflow-theta.vercel.app/app/activity) matches openings, withdrawals and refunds to indexed token logs. It excludes actions without a corresponding token transfer, including pauses and ownership changes.
-- [Insights](https://underflow-theta.vercel.app/app/insights) sums the connected participant's funded, paid and accrued unpaid amounts on the filtered page. The figures are current stream totals, not a historical breakdown by beneficiary. Exports exclude decrypted values.
-- [Settings](https://underflow-theta.vercel.app/app/settings) manages masking, operator revocation and token-wide Goldsky delegation. Delegation is independent of scoped demo auditor grants. The original escrow supports only full withdrawals. V2 adds partial amounts and independent reporting permissions.
-- [Demo](https://underflow-theta.vercel.app/app/demo) and its subpages use local sample data and simulated roles. The live workspace never imports their balances or permissions.
+- [Assets](https://underflow-g9jg.onrender.com/app/assets) reads tBNB, public mock tokens, allowance and escrow operator status from the connected wallet. Sign to reveal cUSDCMock. Mint, approve and wrap are separate transactions with public amounts.
+- [Streams](https://underflow-g9jg.onrender.com/app/streams) lists twelve agreements per page. Filters and CSV downloads apply to the current page. [Create](https://underflow-g9jg.onrender.com/app/streams/new) requires a funded test wallet and time-limited operator authorization. Verify funding after creation. [Stream details](https://underflow-g9jg.onrender.com/app/streams/1) uses the stream's flags, schedule and current wallet for controls.
+- [Activity](https://underflow-g9jg.onrender.com/app/activity) matches openings, withdrawals and refunds to indexed token logs. It excludes actions without a corresponding token transfer, including pauses and ownership changes.
+- [Insights](https://underflow-g9jg.onrender.com/app/insights) sums the connected participant's funded, paid and accrued unpaid amounts on the filtered page. The figures are current stream totals, not a historical breakdown by beneficiary. Exports exclude decrypted values.
+- [Settings](https://underflow-g9jg.onrender.com/app/settings) manages masking, operator revocation and token-wide Goldsky delegation. Delegation is independent of scoped demo auditor grants. The original escrow supports only full withdrawals. V2 adds partial amounts and independent reporting permissions.
+- [Demo](https://underflow-g9jg.onrender.com/app/demo) and its subpages use local sample data and simulated roles. The live workspace never imports their balances or permissions.
 
 ## Stream 2 lifecycle verification
 
-The [second stream](https://underflow-theta.vercel.app/app/streams/2) exercised the deployed escrow on chain 97 with local test signers. The original owner claimed all earnings available before transfer. The sender later cancelled while paused. The contract preserved 37 seconds of accrual and transferred the unearned portion back to the sender. The new owner claimed the remaining entitlement.
+The [second stream](https://underflow-g9jg.onrender.com/app/streams/2) exercised the deployed escrow on chain 97 with local test signers. The original owner claimed all earnings available before transfer. The sender later cancelled while paused. The contract preserved 37 seconds of accrual and transferred the unearned portion back to the sender. The new owner claimed the remaining entitlement.
 
 | Action | BSC testnet receipt |
 | --- | --- |
@@ -81,9 +84,9 @@ The test owner's local key is in .local/flow-owner.key. Keep it private and limi
 
 [Underflow V2](https://testnet.bscscan.com/address/0xe2ba6f6dc8b92ee20467455e0753678acb4d05b2) was [deployed](https://testnet.bscscan.com/tx/0xcb664544d963c1231a990510ef00c66c74871cee8098dbde810fc99e15c5cad8) at block 149951882. V1 remains unchanged. Public stream numbers 1 and 2 point to the two original V1 NFTs. New links use the V2 NFT ID plus two. Future direct V1 creations are outside this directory. The public environment variable for the original escrow stays unchanged. Contract selection lives in src/lib/deployments.ts.
 
-- [Stream 3](https://underflow-theta.vercel.app/app/streams/3) is V2 NFT 1. Its recipient withdrew an encrypted [partial amount](https://testnet.bscscan.com/tx/0xa7062ebce895f97a2a126c841bb8e25a7b36cb1f8291a5d83f8a5299d6a98d34) and then [the remainder](https://testnet.bscscan.com/tx/0xae204243a18fe7a77caada728ce91f2da42b9dc1f747f1920da153febfaff3e8). The sender decrypted both receipts and verified their sum against the stream. Use Reveal totals on the stream details page to enter a limit. Blank requests all currently available earnings.
-- [Assets](https://underflow-theta.vercel.app/app/assets) creates a public unwrap request for the connected wallet. Retain its hash for recovery. The wrapper can settle automatically. Check & finalize verifies the signed public result and only submits a finalization if the request remains pending. The [test request](https://testnet.bscscan.com/tx/0x5d2f7296f590aa6d6c1c90d431311cf5473ab448df6e6edd55c8df950fac4a04) produced a [public payout](https://testnet.bscscan.com/tx/0xf08cb112cd561c61da0d204b32583e1169b7c2a2f95485669f090ae95f6e6915) of 0.1 USDCMock. The fallback submission was unnecessary.
-- [Insights](https://underflow-theta.vercel.app/app/insights) supports selection of V2 cUSDCMock settlement IDs within a reporting period. Each grant creates a dedicated ReportScope principal with access only to selected payment ciphertexts. The issuer must be the sender of every selected stream. The [test grant](https://testnet.bscscan.com/tx/0x153aa12f61c7afa9efee0bf81b12f850ff658df9bac1df19a0443fcf99ba670e) authorized payment 1. Payment 2 failed delegated decryption. After [revocation](https://testnet.bscscan.com/tx/0x40b89637910844221c2cbe31d3e887ef1232494eb8f77398f7a88d40757a8ae7) payment 1 also failed. Revocation cannot erase copied data or independent participant rights. Grant metadata is public. Display labels stay on the issuer's device. An open report checks revocation every five seconds and hides on tab changes or expiry.
+- [Stream 3](https://underflow-g9jg.onrender.com/app/streams/3) is V2 NFT 1. Its recipient withdrew an encrypted [partial amount](https://testnet.bscscan.com/tx/0xa7062ebce895f97a2a126c841bb8e25a7b36cb1f8291a5d83f8a5299d6a98d34) and then [the remainder](https://testnet.bscscan.com/tx/0xae204243a18fe7a77caada728ce91f2da42b9dc1f747f1920da153febfaff3e8). The sender decrypted both receipts and verified their sum against the stream. Use Reveal totals on the stream details page to enter a limit. Blank requests all currently available earnings.
+- [Assets](https://underflow-g9jg.onrender.com/app/assets) creates a public unwrap request for the connected wallet. Retain its hash for recovery. The wrapper can settle automatically. Check & finalize verifies the signed public result and only submits a finalization if the request remains pending. The [test request](https://testnet.bscscan.com/tx/0x5d2f7296f590aa6d6c1c90d431311cf5473ab448df6e6edd55c8df950fac4a04) produced a [public payout](https://testnet.bscscan.com/tx/0xf08cb112cd561c61da0d204b32583e1169b7c2a2f95485669f090ae95f6e6915) of 0.1 USDCMock. The fallback submission was unnecessary.
+- [Insights](https://underflow-g9jg.onrender.com/app/insights) supports selection of V2 cUSDCMock settlement IDs within a reporting period. Each grant creates a dedicated ReportScope principal with access only to selected payment ciphertexts. The issuer must be the sender of every selected stream. The [test grant](https://testnet.bscscan.com/tx/0x153aa12f61c7afa9efee0bf81b12f850ff658df9bac1df19a0443fcf99ba670e) authorized payment 1. Payment 2 failed delegated decryption. After [revocation](https://testnet.bscscan.com/tx/0x40b89637910844221c2cbe31d3e887ef1232494eb8f77398f7a88d40757a8ae7) payment 1 also failed. Revocation cannot erase copied data or independent participant rights. Grant metadata is public. Display labels stay on the issuer's device. An open report checks revocation every five seconds and hides on tab changes or expiry.
 
 Use node contracts/compile-v2.mjs to compile and node --env-file=.env.local contracts/deploy-v2.mjs to check the stored deployment. Keep .local/v2.hash intact. Testnet only. No audit has been conducted.
 

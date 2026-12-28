@@ -3,6 +3,7 @@ import {parseAbi, type Address, type Hex} from "viem";
 export const liveAbi=parseAbi([
   "function asset() view returns (address)",
   "function count() view returns (uint256)",
+  "function paymentCount() view returns (uint256)",
   "function ownerOf(uint256) view returns (address)",
   "function streams(uint256) view returns (address,uint64,uint64,uint64,uint64,uint8,bytes32,bytes32)",
   "function withdraw(uint256)",
@@ -18,7 +19,8 @@ export type LiveStream={
 export type Snapshot={
   escrow:Address;token:Address;block:string;timestamp:number;count:string;
   streams:LiveStream[];more:boolean;unverified:number;
-  settlements:{payment?:string;id:string;kind:string;hash:Hex;block:string;log:number;beneficiary:Address}[]|null;
+  paymentCounts?:{V2:string;Next:string};
+  settlements:{version:string;payment?:string;id:string;kind:string;hash:Hex;block:string;log:number;beneficiary:Address}[]|null;
 };
 export function timing(s:LiveStream,now:number){
   const elapsed=Math.min(s.duration,Math.max(0,(s.stopped||s.paused||now)-s.start));

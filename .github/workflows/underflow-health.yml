@@ -1,0 +1,30 @@
+name: Underflow health
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: underflow-health
+  cancel-in-progress: false
+jobs:
+  monitor:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Render, BSC and both indexes
+        id: health
+        timeout-minutes: 7
+        run: node contracts/p1/health.mjs
+      - name: Reconcile the incident issue
+        if: always() && (steps.health.outcome == 'success' || steps.health.outcome == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.health.outcome }}
+        run: node contracts/p1/incident.mjs "$RESULT"

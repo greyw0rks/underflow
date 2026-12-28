@@ -2,12 +2,12 @@
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
 import {formatUnits,parseAbi,type Address,type Hex} from "viem";
-import {v2,publicId} from "@/lib/deployments";
+import {escrowFor,publicId} from "@/lib/deployments";
 import {session,confidential,notice,WalletNotice} from "@/lib/wallet";
 import {timing,type Snapshot} from "@/lib/live";
 import {shortAddress} from "@/lib/format";
 
-const base={address:v2,abi:parseAbi([
+const base={abi:parseAbi([
  "function streams(uint256) view returns(address,uint64,uint64,uint64,uint64,uint8,bytes32,bytes32)",
  "function payments(uint256) view returns(uint256,uint64,uint64,bool,address,bytes32)"
 ])} as const;
@@ -36,25 +36,26 @@ export function CompactLedger({data,account,timeout}:{data:Snapshot;account?:Add
    if(!same(s.account,account)||await s.client.getChainId()!==97)throw new WalletNotice("Reconnect the sender on BSC testnet.");
    const verified=new Map<Hex,Row>();
    for(const r of eligible){
-    const [stream,,height,refund,payee,handle]=await s.client.readContract({...base,functionName:"payments",args:[BigInt(r.payment!)]});
-    if(refund||String(publicId(stream))!==r.id||String(height)!==r.block||payee.toLowerCase()!==r.beneficiary.toLowerCase()||BigInt(handle)===0n)continue;
-    const [sender]=await s.client.readContract({...base,functionName:"streams",args:[stream]});
+    const address=escrowFor(BigInt(r.id));
+    const [stream,,height,refund,payee,handle]=await s.client.readContract({...base,address,functionName:"payments",args:[BigInt(r.payment!)]});
+    if(refund||String(publicId(stream,address))!==r.id||String(height)!==r.block||payee.toLowerCase()!==r.beneficiary.toLowerCase()||BigInt(handle)===0n)continue;
+    const [sender]=await s.client.readContract({...base,address,functionName:"streams",args:[stream]});
     if(same(sender,account))verified.set(handle,r);
    }
-   if(!verified.size)throw new WalletNotice("No matched V2 withdrawals for this sender in this batch.");
+   if(!verified.size)throw new WalletNotice("No matched Next or V2 withdrawals for this sender in this batch.");
    if(epoch.current!==version)return;
    say("Sign a one-day permit to read your settlement amounts.");
    const fhe=await confidential(s);
    const transportKeyPair=await fhe.generateTransportKeyPair();
-   const signedPermit=await fhe.signDecryptionPermit({contractAddresses:[v2],signer:s.wallet,signerAddress:s.account,transportKeyPair,startTimestamp:Number((await s.client.getBlock()).timestamp)-30,durationSeconds:86400});
+   const signedPermit=await fhe.signDecryptionPermit({contractAddresses:Array.from(new Set(Array.from(verified.values(),r=>escrowFor(BigInt(r.id))))),signer:s.wallet,signerAddress:s.account,transportKeyPair,startTimestamp:Number((await s.client.getBlock()).timestamp)-30,durationSeconds:86400});
    const result=new Map<string,bigint>();
    for(const [handle,r] of verified){
     if(epoch.current!==version)return;
-    const decrypted=await fhe.decryptValue({encryptedValue:handle,contractAddress:v2,transportKeyPair,signedPermit});
+    const decrypted=await fhe.decryptValue({encryptedValue:handle,contractAddress:escrowFor(BigInt(r.id)),transportKeyPair,signedPermit});
     result.set(key(r),BigInt(decrypted.value));
    }
    if(!same((await s.wallet.getAddresses())[0],account)||await s.client.getChainId()!==97)throw new WalletNotice("Wallet changed. Reconnect to reveal.");
-   if(version===epoch.current&&!document.hidden){show(result);say("Only your verified V2 withdrawals in this batch are included.")}
+   if(version===epoch.current&&!document.hidden){show(result);say("Only your verified Next or V2 withdrawals in this batch are included.")}
   }catch(e){if(version===epoch.current)say(notice(e))}
   finally{setBusy(false)}
  }
@@ -63,7 +64,7 @@ export function CompactLedger({data,account,timeout}:{data:Snapshot;account?:Add
  <div className="lv-grid"><section className="lv-hero">
   <div className="lv-kicker">Settled · cUSDCMock / Sender</div>
   <div className="lv-cash">{values?formatUnits([...values.values()].reduce((a,b)=>a+b,0n),6):"••••••"}</div>
-  <p>{values?values.size+" verified withdrawals":account?"Only matched V2 withdrawals sent by this wallet qualify.":"Connect the sender wallet to reveal matched withdrawals."}</p>
+  <p>{values?values.size+" verified withdrawals":account?"Only matched Next or V2 withdrawals sent by this wallet qualify.":"Connect the sender wallet to reveal matched withdrawals."}</p>
   <div className="lv-actions"><button className="lv-primary" disabled={busy||!account||!eligible.length} onClick={values?hide:reveal}>{busy?"Checking…":values?"Hide totals":"Reveal settled total"}</button></div>
   <p role="status">{message}</p>
  </section><section className="lv-paper"><div className="lv-kicker">Goldsky · Latest batch</div>
@@ -75,7 +76,7 @@ export function CompactLedger({data,account,timeout}:{data:Snapshot;account?:Add
  <div className="lv-row"><h2>Settlement ledger</h2><Link href="/app/activity">All activity ↗</Link></div>
  <p>Latest indexed transfers checked against BSC. Refunds, legacy and restricted entries stay outside the total.</p>
  {rows.map(r=><button className="lv-item" key={key(r)} onClick={()=>{choose(r);dialog.current?.showModal()}}>
- <strong>{r.payment?"Payment #"+r.payment:"Legacy #"+r.id}</strong><span>{r.kind} · {shortAddress(r.beneficiary)}</span><span>{amount(r)}</span><span>Details ↗</span></button>)}
+ <strong>{r.payment?r.version+" payment #"+r.payment:"Legacy #"+r.id}</strong><span>{r.kind} · {shortAddress(r.beneficiary)}</span><span>{amount(r)}</span><span>Details ↗</span></button>)}
  {!rows.length&&<p>No confirmed matches available.</p>}
  <dialog className="cl-drawer" ref={dialog}>
  <div className="lv-row"><h2>Payment details</h2><button className="btn" onClick={()=>dialog.current?.close()}>Close</button></div>
