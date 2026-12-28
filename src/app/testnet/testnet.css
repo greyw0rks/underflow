@@ -12,3 +12,9 @@
 .testnet .btn:disabled{opacity:.5;cursor:not-allowed}
 .test-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:16px}
 .testnet article:first-child{background:var(--paper);color:var(--ink)}
+.testnet .pay-list{padding-block:16px;overflow-wrap:anywhere}
+.testnet .pay-row{border-top:1px solid #8793a3;padding:12px 0;font-size:14px}
+.testnet article details{margin:14px 0}
+.testnet article summary{cursor:pointer;font-weight:650}
+.testnet article select{display:block;width:100%;padding:10px;border-radius:12px;background:#fff;color:#14202c;border:1px solid #687484}
+.testnet article a{text-decoration:underline;text-underline-offset:3px}

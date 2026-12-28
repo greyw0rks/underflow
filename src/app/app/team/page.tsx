@@ -32,6 +32,15 @@ type Listing = {
   invites: (Organization & { inviter: Address; expires: string })[];
 };
 type Team = Organization & {
+  contacts: { label: string; wallet: Address }[];
+  notifications: {
+    seq: string;
+    action: string;
+    subject: string | null;
+    actor: Address;
+    created: string;
+    unread: boolean;
+  }[];
   members: Person[];
   invites: (Person & { expires: string })[];
   streams: { stream: string; sender: Address }[];
@@ -406,10 +415,20 @@ export default function TeamPage() {
                     <p>
                       <b>{team.role}</b> · {descriptions[team.role]}
                     </p>
+                    <div className="tm-actions">
+                      <Link href="/app/streams/new?preset=payroll">
+                        Start payroll ↗
+                      </Link>
+                      <Link href="/app/streams/new?preset=vesting">
+                        Plan vesting ↗
+                      </Link>
+                    </div>
                     <div className="tm-actions tm-tabs">
                       {[
                         "Members",
                         "Streams",
+                        "Contacts",
+                        "Notifications",
                         ...(admin ? ["History"] : []),
                       ].map((t) => (
                         <button
@@ -418,6 +437,13 @@ export default function TeamPage() {
                           onClick={() => setPanel(t)}
                         >
                           {t}
+                          {t === "Notifications" &&
+                          team.notifications.some((n) => n.unread)
+                            ? " (" +
+                              team.notifications.filter((n) => n.unread)
+                                .length +
+                              ")"
+                            : ""}
                         </button>
                       ))}
                     </div>
@@ -572,6 +598,124 @@ export default function TeamPage() {
                             Leave team
                           </button>
                         )}
+                      </>
+                    )}
+                    {panel === "Contacts" && (
+                      <div key={team.id}>
+                        <p>
+                          Shared with this team. Use test aliases only. Check
+                          each address independently before funding.
+                        </p>
+                        {team.role !== "viewer" && (
+                          <form
+                            className="tm-form"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const form = e.currentTarget;
+                              const data = new FormData(form);
+                              void run("contact", {
+                                label: String(data.get("alias")),
+                                target: String(data.get("address")).trim(),
+                              });
+                            }}
+                          >
+                            <label>
+                              Contact label
+                              <input
+                                name="alias"
+                                minLength={2}
+                                maxLength={60}
+                                required
+                              />
+                            </label>
+                            <label>
+                              Contact wallet
+                              <input name="address" required />
+                            </label>
+                            <button className="tm-primary">Save contact</button>
+                          </form>
+                        )}
+                        <p>
+                          Save an existing address again to change its label.
+                        </p>
+                        {team.contacts.map((c) => (
+                          <div key={c.wallet} className="tm-row">
+                            <div>
+                              <strong>{c.label}</strong>
+                              <p>{c.wallet}</p>
+                            </div>
+                            {team.role !== "viewer" && (
+                              <button
+                                onClick={() =>
+                                  confirmAction(
+                                    "forget",
+                                    "Remove " +
+                                      c.label +
+                                      " from team contacts?",
+                                    c.wallet,
+                                  )
+                                }
+                              >
+                                Remove contact
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {panel === "Notifications" && (
+                      <>
+                        <p>
+                          Latest 50 updates from teammates. Refreshes every
+                          minute while this page is visible.
+                        </p>
+                        {team.notifications.some((n) => n.unread) && (
+                          <button
+                            onClick={() =>
+                              void run("seen", {
+                                seq: team.notifications[0].seq,
+                              })
+                            }
+                          >
+                            Mark all as read
+                          </button>
+                        )}
+                        {!team.notifications.length && (
+                          <p>No notifications yet.</p>
+                        )}
+                        {team.notifications.map((n) => (
+                          <div className="tm-row" key={n.seq}>
+                            <div>
+                              <strong>
+                                {n.unread ? "New · " : ""}
+                                {
+                                  (
+                                    {
+                                      link: "Stream shared",
+                                      unlink: "Stream removed",
+                                      rename: "Team renamed",
+                                      contact: "Contact saved",
+                                      forget: "Contact removed",
+                                      transfer: "Ownership transferred",
+                                      role: "Your access changed",
+                                    } as Record<string, string>
+                                  )[n.action]
+                                }
+                              </strong>
+                              <p>
+                                {n.action === "link" ? (
+                                  <Link href={"/app/streams/" + n.subject}>
+                                    Stream #{n.subject}
+                                  </Link>
+                                ) : (
+                                  n.subject
+                                )}{" "}
+                                · {stamp(n.created)}
+                              </p>
+                              <p>By {n.actor}</p>
+                            </div>
+                          </div>
+                        ))}
                       </>
                     )}
                     {panel === "Streams" && (

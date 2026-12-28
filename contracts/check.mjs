@@ -247,3 +247,30 @@ test("one bot issue per incident and close only the bot's matching thread on rec
  assert.equal(recovery.fields.state,"closed");
  assert.equal(incident("cancelled",[existing],"stop"),null);
 });
+
+import {payroll,parsePayroll,vesting,vested,client} from "../sdk/index.ts";
+test("payroll preserves micro units and CSV order",()=>{
+ const plan=payroll(parsePayroll("recipient,amount\r\n"+to+",0.000001\r\n"+token+",2.3"),escrow);
+ assert.equal(plan.total,2300001n);
+ assert.equal(plan.items[0].recipient,to);
+});
+test("payroll rejects duplicate, self, excluded, malformed and out-of-range rows",()=>{
+ const one={recipient:to,amount:"1"};
+ for(const rows of [[],[one,one],[{...one,recipient:escrow}],[{...one,recipient:token}],[{...one,recipient:"INVALID"}],...["0","1e1","0.0000001","18446744073709.551616"].map(amount=>[{...one,amount}])])
+ assert.throws(()=>payroll(rows,escrow,[token]));
+ assert.throws(()=>parsePayroll("a,1,x"));
+ assert.throws(()=>payroll([{...one,amount:"18446744073709.551615"},{recipient:token,amount:"1"}],escrow));
+});
+test("locked vesting floors fractional units and clamps before and after",()=>{
+ const plan=vesting(100,1,90);
+ assert.deepEqual([0,100,130,160,180].map(t=>vested(3n,plan,t)),[0n,0n,1n,3n,3n]);
+ assert.equal(plan.flags,0);
+ for(const minutes of [0,1.5,52560001])assert.throws(()=>vesting(100,minutes,90));
+ assert.throws(()=>vesting(100,1,100));
+});
+test("SDK validates stream IDs and responses",async()=>{
+ const row={id:"5",sender:to,owner:token,start:100,duration:120,paused:0,stopped:0,flags:0};
+ const sdk=client("https://example.org",async(url,init)=>{assert.equal(init.credentials,"omit");return Response.json({streams:[row]})});
+ assert.deepEqual(await sdk.stream("5"),row);
+ await assert.rejects(sdk.stream("6"));await assert.rejects(sdk.stream("5&foo"));
+});

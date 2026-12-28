@@ -8,6 +8,7 @@ root=$(mktemp -d "$PWD/.local/teams-XXXXXX")
 trap '"$bin/pg_ctl" -D "$root/data" stop >/dev/null' EXIT
 db(){ psql -X -h "$root" -U postgres -d postgres -p 5432 -v ON_ERROR_STOP=1 "$@"; }
 db -q -f contracts/teams.sql
+db -q -f contracts/p2/contacts.sql
 export TEAM_DATABASE_URL="postgresql://underflow_team_app@localhost/postgres?host=$(node -p 'encodeURIComponent(process.argv[1])' "$root")"
 export BSC_TESTNET_RPC_URL=http://127.0.0.1:3090
 export TEAM_ORIGIN=http://127.0.0.1:3089 UNDERFLOW_ORIGIN=http://127.0.0.1:3089

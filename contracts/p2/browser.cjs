@@ -46,6 +46,58 @@ const assert = require("node:assert/strict");
     );
     await p.reload();
     await button("History").click();
+    await button("Contacts").click();
+    const contact = privateKeyToAccount(generatePrivateKey()).address;
+    await p.getByLabel("Contact label").fill("Studio Test");
+    await p.getByLabel("Contact wallet").fill(contact);
+    await button("Save contact").click();
+    await button("Remove contact").waitFor();
+    await button("Notifications").click();
+    await p.getByText("No notifications yet.").waitFor();
+    await p.getByRole("link", { name: /Start payroll/ }).click();
+    await p.getByText("Use a team contact").click();
+    await p.getByLabel("Team directory").selectOption({ label: "Studio" });
+    await p.getByLabel("Choose contact").selectOption(contact);
+    assert.equal(
+      await p.getByLabel("Recipient", { exact: true }).inputValue(),
+      contact,
+    );
+    await p.getByLabel("cUSDCMock amount").fill("1.23");
+    await button("Add recipient").click();
+    await p.getByText("0 of 1 opened").waitFor();
+    const csv =
+      "recipient,amount\n" +
+      privateKeyToAccount(generatePrivateKey()).address +
+      ",2";
+    await p
+      .locator("input[type=file]")
+      .setInputFiles({
+        name: "run.csv",
+        mimeType: "text/csv",
+        buffer: Buffer.from(csv),
+      });
+    await p.getByText("0 of 2 opened").waitFor();
+    await button("Review amounts").click();
+    await p.getByText(/Total · 3.23 cUSDCMock/).waitFor();
+    assert(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    p.once("dialog", (d) => d.accept());
+    await button("Clear queue").click();
+    await p.getByRole("link", { name: "Vesting", exact: true }).click();
+    await button("365 days").click();
+    await p.getByLabel(/Local start/).fill("2040-01-01T12:00");
+    await p.getByText(/Linear unlock/).waitFor();
+    for (const check of ["Pausable", "Cancelable", "Transferable"]) {
+      const box = p.getByLabel(check);
+      assert((await box.isDisabled()) && !(await box.isChecked()));
+    }
+    console.log(
+      "PASS shared address selection, payroll queue, CSV, preview and locked vesting",
+    );
+    await p.goto(process.env.TEAM_ORIGIN + "/app/team");
     await button("Sign out").click();
     await button("Sign in to Teams").waitFor();
     console.log(

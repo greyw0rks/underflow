@@ -19,6 +19,8 @@ const origin = process.env.UNDERFLOW_ORIGIN || "http://127.0.0.1:3088";
         "/app/team",
         "/app/streams",
         "/app/streams/new",
+        "/app/streams/new?preset=vesting",
+        "/app/streams/new?preset=payroll",
         "/app/streams/4",
         "/app/activity",
         "/app/assets",

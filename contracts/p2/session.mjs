@@ -93,6 +93,28 @@ for (const [u, role] of [
   assert.equal((await op(u, "read")).role, role);
 }
 assert.equal((await op(v, "read")).events.length, 0);
+const contact = { target: x.wallet, label: "Designer" };
+await op(v, "contact", contact, 403);
+await op(x, "contacts", {}, 403);
+await op(e, "contact", contact);
+await op(o, "contact", { target: o.wallet, label: "designer" }, 409);
+assert.deepEqual((await op(v, "contacts")).contacts, [
+  { wallet: x.wallet, label: "Designer" },
+]);
+const inbox = (await op(v, "read")).notifications;
+assert(inbox[0].unread && inbox[0].action === "contact");
+assert.equal((await op(e, "read")).notifications.length, 0);
+await op(v, "seen", { seq: inbox[0].seq });
+assert.equal((await op(v, "read")).notifications[0].unread, false);
+assert.equal((await op(a, "read")).notifications[0].unread, true);
+await op(e, "contact", { ...contact, label: "Art" });
+await op(v, "forget", contact, 403);
+await op(o, "forget", contact);
+assert.equal((await op(v, "contacts")).contacts.length, 0);
+assert.equal((await op(v, "read")).notifications[0].unread, true);
+console.log(
+  "PASS contacts, editor rights, private read cursors and notifications",
+);
 await op(v, "link", { stream: "1" }, 403);
 if (process.env.BSC_TESTNET_RPC_URL === "http://127.0.0.1:3090") {
   const { createServer } = await import("node:http");

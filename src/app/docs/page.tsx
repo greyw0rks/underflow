@@ -162,8 +162,11 @@ Withdrawable = accrued − previously_withdrawn`}
             </div>
             <h3>Team access</h3>
             <p>Open <a href="/app/team">Team</a> with a BSC testnet wallet. Sign the one-time message to start an eight-hour session. Sign out before sharing a device. The server stores session identifiers as hashes and uses an HTTP-only cookie.</p>
-            <p>Team names, wallet addresses, roles, invitations, linked stream IDs and activity are stored offchain. Members can see the roster and links. Owners and admins also see pending invitations and recent activity. Leaving a team does not erase its history.</p>
+            <p>Team names, contact labels, wallet addresses, roles, invitations, notification read status, linked stream IDs and activity are stored offchain. Members can see the roster, contacts and links. Use test aliases only. Contact changes remain in activity history by wallet address. Owners and admins also see pending invitations and recent activity. Leaving a team does not erase its history.</p>
             <p>Owners manage admins and ownership. Admins can manage editors and viewers. Editors can share streams they sent. Viewers can read the workspace. No team role grants spending or decryption rights.</p>
+            <h3>Payroll and vesting</h3>
+            <p>In <a href="/app/streams/new?preset=payroll">Payroll</a>, add up to 50 wallets or import a CSV with recipient and amount columns. Review each address and amount. The queue stays in this browser view and clears when you leave. Each stream needs separate approval. Check its funded total before proceeding. Revoke the operator when finished.</p>
+            <p>For <a href="/app/streams/new?preset=vesting">vesting</a>, choose a future start and duration. The funded balance unlocks linearly. Pause, cancellation and transfer stay disabled.</p>
             <h3>Important limitations</h3>
             <ul className="docs-list">
               <li>Authorized people can copy information they receive. Revocation cannot erase it.</li>

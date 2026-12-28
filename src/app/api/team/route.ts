@@ -161,13 +161,35 @@ async function team(c: PoolClient, actor: string, b: Body) {
     return { id: org };
   }
   const [member] = await query(
-    "SELECT role FROM underflow_team.members WHERE org=$1 AND wallet=$2",
+    "SELECT role,joined,seen FROM underflow_team.members WHERE org=$1 AND wallet=$2",
     [org, actor],
   );
   requireThat(member, 403, deny);
   const owner = member.role === "owner",
     admin = owner || member.role === "admin";
+  const contacts = () =>
+    query(
+      "SELECT wallet,label FROM underflow_team.contacts WHERE org=$1 ORDER BY lower(label)",
+      [org],
+    );
+  if (action === "contacts") return { contacts: await contacts() };
+  if (action === "seen") {
+    requireThat(typeof b.seq === "string" && /^[1-9]\d{0,17}$/.test(b.seq));
+    await query(
+      "UPDATE underflow_team.members SET seen=greatest(seen,$3::bigint) WHERE org=$1 AND wallet=$2 AND EXISTS (SELECT 1 FROM underflow_team.events WHERE org=$1 AND seq=$3)",
+      [org, actor, b.seq],
+    );
+    return { id: org };
+  }
   if (action === "read") {
+    const notifications = await query(
+      `
+      SELECT seq,action,subject,actor,created,seq>$3::bigint AS unread FROM underflow_team.events
+      WHERE org=$1 AND actor<>$2 AND created >= (SELECT joined FROM underflow_team.members WHERE org=$1 AND wallet=$2)
+      AND (action IN ('link','unlink','rename','contact','forget','transfer') OR (action='role' AND split_part(subject,' ',1)=$2))
+      ORDER BY seq DESC LIMIT 50`,
+      [org, actor, member.seen],
+    );
     const members = await query(
       "SELECT wallet,role FROM underflow_team.members WHERE org=$1 ORDER BY joined",
       [org],
@@ -190,6 +212,8 @@ async function team(c: PoolClient, actor: string, b: Body) {
       : [];
     return {
       ...organization,
+      contacts: await contacts(),
+      notifications,
       role: member.role,
       members,
       invites,
@@ -198,7 +222,36 @@ async function team(c: PoolClient, actor: string, b: Body) {
     };
   }
   if (action === "create") await event();
-  else if (action === "rename") {
+  else if (action === "contact" || action === "forget") {
+    requireThat(admin || member.role === "editor", 403, deny);
+    const target = wallet(b.target);
+    if (action === "forget") {
+      const removed = await query(
+        "DELETE FROM underflow_team.contacts WHERE org=$1 AND wallet=$2 RETURNING wallet",
+        [org, target],
+      );
+      requireThat(removed.length, 404, "Contact no longer exists.");
+    } else {
+      requireThat(
+        typeof b.label === "string" &&
+          b.label.trim().length >= 2 &&
+          b.label.trim().length <= 60 &&
+          !/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(b.label),
+        400,
+        "Use a 2–60 character contact label.",
+      );
+      const [count] = await query(
+        "SELECT count(*)::int AS n FROM underflow_team.contacts WHERE org=$1 AND wallet<>$2",
+        [org, target],
+      );
+      requireThat(count.n < 200, 429, "Team contact limit reached.");
+      await query(
+        "INSERT INTO underflow_team.contacts(org,wallet,label) VALUES($1,$2,$3) ON CONFLICT(org,wallet) DO UPDATE SET label=EXCLUDED.label",
+        [org, target, b.label.trim()],
+      );
+    }
+    await event(target);
+  } else if (action === "rename") {
     requireThat(owner, 403, deny);
     await query("UPDATE underflow_team.organizations SET name=$2 WHERE id=$1", [
       org,
@@ -454,7 +507,10 @@ export async function POST(request: NextRequest) {
     if (error instanceof SyntaxError)
       return reply({ error: "Invalid request." }, 400);
     if ((error as { code?: string }).code === "23505")
-      return reply({ error: "Already added or invited." }, 409);
+      return reply(
+        { error: "That label, link or invitation already exists." },
+        409,
+      );
     return reply(
       { error: "Team service unavailable. Refresh and retry." },
       503,
