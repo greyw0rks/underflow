@@ -58,6 +58,28 @@ async function check() {
     Number(stream.count),
     "Stream funding index behind",
   );
+  // One atomic wallet transaction produced two separate funding records.
+  const batch = ledger.rows.filter(
+    (r) =>
+      r.hash ===
+      "0x7adb035833e0087cde8f5ea8ed319f1c8f52d130c55661b8b5e9e6073dbf2edf",
+  );
+  assert.deepEqual(
+    batch.map((r) => [r.kind, r.id, Number(r.log)]).sort(),
+    [
+      ["opened", "7", 15],
+      ["opened", "9", 39],
+    ],
+    "Atomic funding records changed",
+  );
+  for (const id of ["7", "9"]) {
+    assert(
+      ledger.rows.some(
+        (r) => r.id === id && r.kind === "withdrawal" && r.version === "Next",
+      ),
+      "Missing batch payout #" + id,
+    );
+  }
   for (const version of ["V2", "Next"]) {
     const payments = ledger.rows.filter(
       (r) => r.payment && r.version === version,
