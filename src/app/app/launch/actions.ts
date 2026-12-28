@@ -1,3 +1,4 @@
+import {launchProof} from "@/lib/launchProof";
 import {formatUnits,parseUnits,parseEventLogs,type Hex,type Address} from "viem";
 import {cash,sale,launch,launchAbi} from "@/lib/launch";
 import {WalletNotice,session,confidential} from "@/lib/wallet";
@@ -72,12 +73,14 @@ export async function transact(s:Session,action:Action,id:bigint,form:{amount:st
  }else if(action==="finalize"){
    if(round[4]!==2)throw new WalletNotice("Seal the round first.");
    update("Obtaining the signed public result from Zama…");
-   const fhe=await confidential(s);
-   const proof=await fhe.decryptPublicValuesWithSignatures({encryptedValues:[round[6]]});
-   const result=String(proof.clearValues[0].value);
-   if(!["true","false","1","0"].includes(result))throw new WalletNotice("Unexpected result. Retry verification.");
+   const proof=await launchProof(async()=>{
+     const fhe=await confidential(s);
+     return fhe.decryptPublicValuesWithSignatures({encryptedValues:[round[6]]});
+   }).catch(()=>{throw new WalletNotice("Proof unavailable. No transaction submitted. Refresh the round and retry verification later.")});
+   const latest=await client.readContract({...sale,functionName:"rounds",args:[id]});
+   if(latest[4]!==2||latest[6]!==round[6])throw new WalletNotice("Round changed. Refresh before continuing.");
    await guard();
-   hash=await wallet.writeContract({...base,functionName:"finalize",args:[id,["true","1"].includes(result),proof.checkSignaturesArgs.decryptionProof]});
+   hash=await wallet.writeContract({...base,functionName:"finalize",args:[id,proof.success,proof.signature]});
  }else{
    if(!confirm("Confirm "+action+" on round #"+id+" from "+account+"?"))return;
    const request={...base,functionName:action,args:[id]} as const;

@@ -90,7 +90,7 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
   const [secret,setSecret]=useState("");
   const [timeout,setTimeoutSeconds]=useState(300);
   const generation=useRef(0);
-  const conceal=()=>{generation.current++;setSecret("");setClaim(undefined);setAvailable(0n);setLimit("")};
+  const conceal=()=>{generation.current++;paidHandle.current=undefined;setSecret("");setClaim(undefined);setAvailable(0n);setLimit("")};
   const same=(a?:string,b?:string)=>!!a&&!!b&&a.toLowerCase()===b.toLowerCase();
   const reload=()=>{conceal();update(n=>n+1)};
   useEffect(()=>{
@@ -109,19 +109,25 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
   },[secret,timeout]);
   useEffect(()=>{
     let active=true,timer=0;
+    let owners: string | undefined;
+    conceal();
     setData(undefined);setProblem("");
     async function load(){
+      if(document.hidden){timer=window.setTimeout(load,30000);return}
       try{
         const response=await fetch("/api/live?page="+page+(detail?"&id="+encodeURIComponent(routeId??""):"")+(activity?"&activity=1":""),{cache:"no-store"});
         const snapshot=await response.json();
         if(!active)return;
         if(!response.ok)throw Error(snapshot.error);
+        const nextOwners=JSON.stringify((snapshot as Snapshot).streams.map(row=>[row.id,row.owner]));
+        if(owners!==undefined && owners!==nextOwners)conceal();
+        owners=nextOwners;
         setData(snapshot);setProblem("");
-      }catch(e){if(active){setProblem(e instanceof Error?e.message:"Network unavailable");setData(undefined)}}
+      }catch(e){if(active){conceal();setProblem(e instanceof Error?e.message:"Network unavailable");setData(undefined)}}
       finally{if(active)timer=window.setTimeout(load,30000)}
     }
     void load();
-    return ()=>{active=false;clearTimeout(timer)};
+    return ()=>{active=false;generation.current++;clearTimeout(timer)};
   },[detail,routeId,activity,page,refresh]);
   const current=detail?data?.streams[0]:undefined;
   const status=current&&data?timing(current,data.timestamp):undefined;
@@ -314,7 +320,7 @@ export default function Workspace({mode,vesting=false}:{mode:string;vesting?:boo
         tx=await wallet.writeContract({...base,functionName:"withdrawPartial",args:[stream,proof.encryptedValue,proof.inputProof]});
       }else if(action==="Transfer NFT"){
         if(!isAddress(newOwner)||same(user,newOwner)||[legacy,v2,token,standard,acl].some(a=>same(newOwner,a))||newOwner===zeroAddress)throw new WalletNotice("Enter a different owner address.");
-        if(!confirm("Transfer stream #"+id+" and all unclaimed rights to "+newOwner+"? Previous owners may retain access to earlier encrypted values.")){setMessage("Request cancelled.");return;}
+        if(!confirm("Transfer stream #"+id+" and all unclaimed rights to "+newOwner+"? The new owner can see total funding and withdrawals, including earlier payouts. Previous owners may retain access to earlier encrypted values.")){setMessage("Request cancelled.");return;}
         tx=await wallet.writeContract({...base,functionName:"safeTransferFrom",args:[user,newOwner,stream]});
       }else if(action==="Pause"||action==="Resume"){
         tx=await wallet.writeContract({...base,functionName:"pause",args:[stream,action==="Pause"]});

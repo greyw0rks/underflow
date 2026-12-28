@@ -248,7 +248,7 @@ export default function OverviewPage() {
         </aside>
       </div>
 
-      <div className="dashboard-summary-strip">
+      <div className="dashboard-summary-strip" role="region" aria-label="Account summary" tabIndex={0}>
         {[
           { label: "Active incoming", value: counts.activeIncoming, tone: "lime" },
           { label: "Active outgoing", value: counts.activeOutgoing, tone: "default" },

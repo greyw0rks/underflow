@@ -18,7 +18,7 @@ import {Reporting} from "./Reporting.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 
-// Local candidate only. Existing deployments use the archived sources.
+// Isolated testnet escrow. Existing deployments use the archived sources.
 contract UnderflowNext is Reporting, ERC721, ReentrancyGuard, ZamaBscConfig {
     struct Stream {
         address sender;
@@ -32,7 +32,7 @@ contract UnderflowNext is Reporting, ERC721, ReentrancyGuard, ZamaBscConfig {
     }
     IConfidentialAsset public immutable asset;
     uint256 public count;
-    mapping(uint256=>euint64) private refunded;
+    mapping(uint256=>euint64) public refunded;
     mapping(bytes32=>bool) private consumed;
 
     function _input(externalEuint64 input, bytes calldata proof) private returns(euint64) {
@@ -65,8 +65,8 @@ contract UnderflowNext is Reporting, ERC721, ReentrancyGuard, ZamaBscConfig {
         euint64 funded = asset.confidentialTransferFrom(msg.sender, address(this), requested);
         id = ++count;
         streams[id] = Stream(msg.sender, start, duration, 0, 0, flags, funded, FHE.asEuint64(0));
-        _safeMint(recipient, id);
         emit Opened(id, msg.sender, recipient);
+        _safeMint(recipient, id); // Callbacks run after the funding event. A failed mint reverts both.
     }
 
     function _share(Stream storage s, address owner) private {

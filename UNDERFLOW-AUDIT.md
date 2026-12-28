@@ -2,7 +2,9 @@
 
 Engineering review · Experimental BSC testnet release
 
-**Testnet only.** The [live dashboard](https://underflow-theta.vercel.app/app) reads both escrow versions and reconciles BSC withdrawals with Goldsky records in Neon. The earlier [deployment record](BSC-SETUP.md) covers real testnet transactions. This review repeated read-only checks. No escrow migration or new onchain transaction was performed. Full hackathon acceptance and independent security review remain open.
+**28 December 2026 update.** See [P1 test evidence and recovery guide](P1.md) for the isolated escrow deployment, AI reviews, replay and mobile results. The original findings below describe the earlier release.
+
+**Testnet only.** The [live dashboard](https://underflow-g9jg.onrender.com/app) reads both escrow versions and reconciles BSC withdrawals with Goldsky records in Neon. The earlier [deployment record](BSC-SETUP.md) covers real testnet transactions. This review repeated read-only checks. No escrow migration or new onchain transaction was performed. Full hackathon acceptance and independent security review remain open.
 
 ## Findings and changes
 
@@ -20,7 +22,7 @@ Engineering review · Experimental BSC testnet release
 - Solidity 0.8.28 reproduced both saved escrow artifacts. The corresponding creation transactions were compared with the deployment inputs. Run `node contracts/verify-sources.mjs` for the local compilation checks. The compiler dependency override resolved the two advisories reported by npm at review time.
 - The URL scheme reserves public IDs 1 and 2 for the legacy escrow. Later IDs map to V2 starting at NFT 1. Direct legacy creations beyond NFT 2 are outside this directory.
 - Deployed escrow versions use plain minting and have no sender retry for short refunds. Their metadata and input handling remain unchanged. Avoid unsupported contract recipients. A successful cancellation is insufficient evidence of the refund amount.
-- [UnderflowNext](contracts/UnderflowNext.sol) is a compiled, undeployed candidate. It uses safe minting, pins the BSC asset, rejects reused input handles, tracks actual refund units for retries and supplies public NFT metadata. Its provisional 36,500-day limits on start offset and duration are engineering assumptions. Review product limits before adoption.
+- [UnderflowNext](contracts/UnderflowNext.sol) is now deployed separately on chain 97. It uses safe minting, pins the BSC asset, rejects reused input handles, tracks actual refund units for retries and supplies public NFT metadata. Its provisional 36,500-day limits on start offset and duration are engineering assumptions. Review product limits before adoption.
 - The candidate requires separate tests against the FHE runtime for zero movement, retries, repeated inputs, recipient callbacks, ACL history and payment reporting. Compilation and arithmetic model tests cannot establish those properties. No change to existing rights or balances has been made.
 
 ## Verification and scope

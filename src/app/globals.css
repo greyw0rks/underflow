@@ -20,7 +20,7 @@
   --text-muted: #929bab;
   --ink: #080d15;
   --ink-secondary: #4e5664;
-  --ink-muted: #7c8493;
+  --ink-muted: #566072;
 
   --border: #303641;
   --border-soft: rgba(255, 255, 255, 0.09);
@@ -2700,7 +2700,7 @@ svg {
   border-top: 1px solid rgba(255, 255, 255, 0.065);
   font-size: 10px;
   letter-spacing: 0.04em;
-  color: #6e7785;
+  color: #8791a1;
 }
 
 /* ========================

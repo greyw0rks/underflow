@@ -26,6 +26,7 @@ export function UnderflowLogo({
         compact && "underflow-logo--compact",
         className,
       )}
+      role="img"
       aria-label="UNDERFLOW"
     >
       <svg

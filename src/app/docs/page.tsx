@@ -104,7 +104,7 @@ export default function DocsPage() {
               Streams accrue on the confidential amount actually transferred. Even a successful opening may fund zero. Reveal totals to verify funding. Accrual is based on confirmed
               blockchain timestamps and integer token units, capped at the schedule duration:
             </p>
-            <pre className="docs-code">
+            <pre className="docs-code" tabIndex={0}>
 {`Accrued = floor(allocation × active_elapsed / duration)
 Withdrawable = accrued − previously_withdrawn`}
             </pre>
@@ -115,7 +115,7 @@ Withdrawable = accrued − previously_withdrawn`}
             <p>
               Reconcile actual transfers against the funded amount.
             </p>
-            <pre className="docs-code">
+            <pre className="docs-code" tabIndex={0}>
 {`recipient_payments + sender_refunds + remaining_escrow = actual_funded_allocation`}
             </pre>
             <ul className="docs-list">
@@ -179,9 +179,7 @@ Withdrawable = accrued − previously_withdrawn`}
                 <span className="docs-layer-number">01</span>
                 <h3>Zama delegation</h3>
                 <p>
-                  Cryptographic authorization to decrypt supported confidential token
-                  transfers. Organizations use a dedicated, unfunded delegate key for the
-                  Goldsky pipeline.
+                  The one-hour Goldsky delegation can reveal eligible historical balances and transfers for the token. It is broader than selecting individual settlement IDs. Revoking access cannot erase data already copied.
                 </p>
               </div>
               <div>

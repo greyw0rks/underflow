@@ -143,7 +143,7 @@ export function PrivacyExperiment() {
                 </span>
               </div>
 
-              <div className="ledger-table-wrap">
+              <div className="ledger-table-wrap" tabIndex={0} role="region" aria-label="Transfer ledger">
                 <table className="ledger-table">
                   <thead>
                     <tr>

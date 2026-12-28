@@ -206,3 +206,14 @@ test("V2 report IDs bind to one escrow, stream and token transfer",()=>{
   assert.deepEqual(match(escrow,3n,2),[undefined]);
   assert.deepEqual(match(escrow,3n,8),[undefined]);
 });
+
+import {launchProof} from "../src/lib/launchProof.ts";
+test("72 hourly relayer failures leave no result, recovery accepts only a signed response shape",async()=>{
+ const ok=value=>({clearValues:[{value}],checkSignaturesArgs:{decryptionProof:"0x0123"}});
+ for(let hour=0;hour<72;hour++)
+   await assert.rejects(launchProof(async()=>{throw Error("offline")}),/offline/);
+ await assert.rejects(launchProof(()=>new Promise(()=>{}),5),/timeout/);
+ await assert.rejects(launchProof(async()=>ok(2)),/Invalid/);
+ await assert.rejects(launchProof(async()=>({...ok(false),checkSignaturesArgs:{decryptionProof:"0x"}})),/Invalid/);
+ for(const value of [true,false])assert.deepEqual(await launchProof(async()=>ok(value)),{success:value,signature:"0x0123"});
+});

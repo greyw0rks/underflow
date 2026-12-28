@@ -152,3 +152,4 @@
 .lv .lv-top nav a:nth-child(n+6){flex:0 0 38%;background:#e5ebef;color:var(--ink)}
 .lv .lv-top nav a[aria-current]{background:var(--accent)}
 }
+.lv p a {text-decoration:underline;text-underline-offset:3px}
