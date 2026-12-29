@@ -8,7 +8,7 @@ const assert = require("node:assert/strict");
       p.setDefaultTimeout(30000);
       await p.addInitScript(() => {
         let chain = "0x61",
-          access = false;
+          access = location.search.includes("connected=1");
         window.paymentCalls = [];
         window.ethereum = {
           on() {},
@@ -83,6 +83,14 @@ const assert = require("node:assert/strict");
           "wallet gate, unlock and no unsolicited signing",
         );
       }
+      await p.goto(origin + "/app/streams/new?preset=batch&connected=1", {
+        waitUntil: "domcontentloaded",
+      });
+      await p.getByLabel("Recipient", { exact: true }).waitFor();
+      assert.equal(await p.locator(".payment-gate").count(), 0);
+      assert.equal(await p.getByText("Wallet compatibility", { exact: true }).count(), 0);
+      assert(!(await p.evaluate(() => window.paymentCalls.includes("eth_requestAccounts"))));
+      console.log("PASS", width, "already connected on chain 97");
       await p.close();
     }
   } finally {

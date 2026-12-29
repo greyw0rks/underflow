@@ -3,10 +3,12 @@ import { Wallet, ArrowLeftRight } from "lucide-react";
 import { WalletChoice } from "./LiveNav";
 
 export function PaymentGate({
+  checking,
   wrong,
   busy,
   connect,
 }: {
+  checking: boolean;
   wrong: boolean;
   busy: boolean;
   connect: () => void;
@@ -28,7 +30,7 @@ export function PaymentGate({
         </label>
       </fieldset>
       <div className="payment-overlay">
-        <div>
+        {checking ? <div role="status">Checking wallet…</div> : <div>
           {wrong ? (
             <ArrowLeftRight aria-hidden="true" />
           ) : (
@@ -51,7 +53,7 @@ export function PaymentGate({
               </button>
             </WalletChoice>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

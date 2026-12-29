@@ -71,6 +71,7 @@ type Action = "Check opening" | "Retry refund" | "Revoke V2 operator" | "Reveal 
   "Withdraw earned" | "Pause" | "Resume" | "Cancel stream" | "Transfer NFT" | "Check index";
 export default function Workspace({mode,vesting=false,payroll=false,program}:{mode:string;program?:Program;vesting?:boolean;payroll?:boolean}){
   const title=program==="grants"?"Grants":program==="recurring"?"Recurring payroll":program==="batch"?"Batch payments":undefined;
+  const [checkingWallet,setCheckingWallet]=useState(true);
   const [wrongNetwork,wrong]=useState(false);
   const [account,setAccount]=useState<Address>();
   const [message,setMessage]=useState("Connect a wallet to check the network.");
@@ -219,17 +220,21 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
     const selected=query.get("id");
     if(all && selected && /^\d+$/.test(selected)) setId(selected);
     const provider=injected();
+    let active=true;
+    const finish=()=>{if(active)setCheckingWallet(false);active=false};
+    const timeout=setTimeout(finish,4000);
     if(provider)void Promise.all([provider.request({method:"eth_accounts"}),provider.request({method:"eth_chainId"})]).then(([accounts,chain])=>{
-      if(!disconnected()&&accounts.length){
+      if(active&&!disconnected()&&accounts.length){
         if(Number(chain)===97){wrong(false);setAccount(accounts[0]);setMessage("Connected to BNB Smart Chain testnet.")}
         else {wrong(true);setMessage("Switch to BSC testnet to continue.")}
       }
-    }).catch(()=>{});
+    }).catch(()=>{}).finally(finish);
+    else finish();
     const reset=()=>{setRows([]);setAccount(undefined);setAmount("");setRecipient("");conceal();window.location.reload()};
     provider?.on("disconnect",reset);
     provider?.on("accountsChanged",reset);
     provider?.on("chainChanged",reset);
-    return ()=>{provider?.removeListener("disconnect",reset);provider?.removeListener("accountsChanged",reset);provider?.removeListener("chainChanged",reset)};
+    return ()=>{active=false;clearTimeout(timeout);provider?.removeListener("disconnect",reset);provider?.removeListener("accountsChanged",reset);provider?.removeListener("chainChanged",reset)};
   },[]);
   useEffect(()=>{
     if(!rows.length)return;
@@ -470,7 +475,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
   return <div className="app-root lv">
     <div className="app-backdrop-grid"/>
     <header className="lv-top"><Link href="/"><UnderflowLogo variant="dark" size="sm"/></Link><LiveNav/>
-      {wrongNetwork&&!account?<button disabled={busy} onClick={()=>void run("Connect wallet")}>Switch network</button>:<WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>account?(disconnected(true),setRows([]),setAmount(""),setRecipient(""),setNewOwner(""),setHash(undefined),conceal(),setAccount(undefined),setMessage("Disconnected from this view.")):void run("Connect wallet")}>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>}
+      {checkingWallet?<span role="status">Checking wallet…</span>:wrongNetwork&&!account?<button disabled={busy} onClick={()=>void run("Connect wallet")}>Switch network</button>:<WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>account?(disconnected(true),setRows([]),setAmount(""),setRecipient(""),setNewOwner(""),setHash(undefined),conceal(),setAccount(undefined),setMessage("Disconnected from this view.")):void run("Connect wallet")}>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>}
     </header>
     <main className="testnet workspace">
         <DataMode />
@@ -529,7 +534,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
       {mode==="Create stream"&&<div className="lv-actions">{["Single stream","Payroll","Vesting","Grants","Recurring payroll","Batch payments"].map((label,i)=><Link key={label} className={(title?label===title:i===(payroll?1:vesting?2:0))?"lv-primary":""} onClick={e=>{if(busy||(rows.length||program&&account)&&!confirm("Leave this queue? Unsaved edits will be lost."))e.preventDefault()}} href={"/app/streams/new"+["","?preset=payroll","?preset=vesting","?preset=grants","?preset=recurring","?preset=batch"][i]}>{label}</Link>)}</div>}
       {(form||detail)&&<fieldset id="create" disabled={busy}>
         <div className="test-grid">{form&&<article>
-          {!account?<PaymentGate wrong={wrongNetwork} busy={busy} connect={()=>void run("Connect wallet")}/>:<>
+          {!account?<PaymentGate checking={checkingWallet} wrong={wrongNetwork} busy={busy} connect={()=>void run("Connect wallet")}/>:<>
           {vesting&&<button className="btn" onClick={()=>{if(!advanced||confirm("Leave the cliff plan? Save a draft first."))expand(!advanced)}}>{advanced?"Use linear vesting":"Add vesting cliff"}</button>}
           {program||advanced?(account?<Programs key={account} account={account} program={program??"grants"} cliff={advanced} lock={setBusy} controls={<>{button("Authorize escrow")}{button("Revoke operator")}</>}/>:<p>Connect a BSC testnet wallet to prepare {advanced?"cliff vesting":title?.toLowerCase()}.</p>):<>
           <h2>{payroll?"Build a pay run":vesting?"Fund a vesting allocation":"Fund a stream · Next"}</h2>
