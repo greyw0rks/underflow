@@ -154,6 +154,33 @@ const assert = require("node:assert/strict");
         on() {},
         removeListener() {},
       };
+      // Simulate a named provider alongside a different browser default.
+      window.metaRequests = [];
+      const meta = {
+        ...provider,
+        request: async (req) => {
+          window.metaRequests.push(req);
+          if (req.method !== "wallet_getCapabilities")
+            return provider.request(req);
+          const supported = { atomic: { status: "supported" } };
+          return {
+            "0x38": supported,
+            ...(window.metaStatus && {
+              "0x61": { atomic: { status: window.metaStatus } },
+            }),
+          };
+        },
+      };
+      window.addEventListener("eip6963:requestProvider", () =>
+        window.dispatchEvent(
+          new CustomEvent("eip6963:announceProvider", {
+            detail: {
+              provider: meta,
+              info: { name: "MetaMask fixture", rdns: "io.metamask" },
+            },
+          }),
+        ),
+      );
       const control = {
         ...provider,
         request: async (req) => {
@@ -194,6 +221,28 @@ const assert = require("node:assert/strict");
     await p
       .getByText(/Chain 97 omitted.*Sepolia control · supported/)
       .waitFor();
+    await p.getByLabel("Wallet to check").selectOption("io.metamask");
+    for (const [status, message] of [
+      ["ready", /requires an account upgrade/],
+      ["supported", /Atomic batching reported for BSC testnet/],
+      ["unsupported", /reports atomic batching is unsupported/],
+      [null, /Chain 97 omitted/],
+    ]) {
+      await p.evaluate((value) => {
+        window.metaStatus = value;
+        window.metaRequests = [];
+      }, status);
+      await button("Check wallet").click();
+      await p.getByText(message).waitFor();
+      const calls = await p.evaluate(() => window.metaRequests);
+      assert.deepEqual(calls.map((req) => req.method), [
+        "eth_accounts",
+        "wallet_getCapabilities",
+        "eth_chainId",
+      ]);
+      assert.deepEqual(calls[1].params, ["0x" + "11".repeat(20), ["0x61"]]);
+    }
+    console.log("PASS simulated MetaMask selection and read-only chain 97 checks");
     await p.getByLabel("Wallet to check").selectOption("");
     await button("Check wallet").click();
     await p.getByText(/does not report atomic batching/).waitFor();
