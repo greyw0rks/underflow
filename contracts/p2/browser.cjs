@@ -154,6 +154,26 @@ const assert = require("node:assert/strict");
         on() {},
         removeListener() {},
       };
+      const control = {
+        ...provider,
+        request: async (req) => {
+          if (req.method !== "wallet_getCapabilities")
+            return provider.request(req);
+          return req.params[1].includes("0xaa36a7")
+            ? { "0xaa36a7": { atomic: { status: "supported" } } }
+            : {};
+        },
+      };
+      window.addEventListener("eip6963:requestProvider", () =>
+        window.dispatchEvent(
+          new CustomEvent("eip6963:announceProvider", {
+            detail: {
+              provider: control,
+              info: { name: "Control fixture", rdns: "com.okex.wallet" },
+            },
+          }),
+        ),
+      );
       window.addEventListener("eip6963:requestProvider", () =>
         window.dispatchEvent(
           new CustomEvent("eip6963:announceProvider", {
@@ -169,6 +189,11 @@ const assert = require("node:assert/strict");
     await p.getByLabel("Wallet to check").selectOption("test.ext");
     await button("Check wallet").click();
     await p.getByText(/Atomic batching reported for BSC testnet/).waitFor();
+    await p.getByLabel("Wallet to check").selectOption("com.okex.wallet");
+    await button("Check wallet").click();
+    await p
+      .getByText(/Chain 97 omitted.*Sepolia control · supported/)
+      .waitFor();
     await p.getByLabel("Wallet to check").selectOption("");
     await button("Check wallet").click();
     await p.getByText(/does not report atomic batching/).waitFor();

@@ -2,7 +2,12 @@
 import { useEffect, useState, useRef } from "react";
 import { getAddress, type EIP1193Provider } from "viem";
 import { discover, chooseWallet, type BrowserWallet } from "@/lib/providers";
-import { atomicSupport, deadline, explanations } from "@/lib/atomicSupport";
+import {
+  atomicSupport,
+  deadline,
+  explanations,
+  compareTestnets,
+} from "@/lib/atomicSupport";
 import {
   disconnected,
   endTeamSession,
@@ -93,6 +98,16 @@ export function WalletCheck({ connected }: { connected: boolean }) {
       const status = await atomicSupport(address, (params) =>
         p.request({ method: "wallet_getCapabilities", params }),
       );
+      if (version !== epoch.current) return;
+      const comparison =
+        status.state === "unknown" && selected?.rdns === "com.okex.wallet"
+          ? await compareTestnets(() =>
+              p.request({
+                method: "wallet_getCapabilities",
+                params: [address, ["0x61", "0xaa36a7"]],
+              }),
+            )
+          : "";
       const chain = await deadline(p.request({ method: "eth_chainId" })).catch(
         () => undefined,
       );
@@ -101,6 +116,8 @@ export function WalletCheck({ connected }: { connected: boolean }) {
       allow(active);
       say(
         explanations[status.state] +
+          (status.detail ? " " + status.detail : "") +
+          (comparison ? " " + comparison : "") +
           (status.error ? " RPC " + status.error + "." : "") +
           (active
             ? " Active chain 97."

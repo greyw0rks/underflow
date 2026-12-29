@@ -182,3 +182,25 @@ test("batch capability uses chain 97 first and never assumes an upgrade", async 
     (e) => e.code === "timeout",
   );
 });
+
+import { compareTestnets, diagnostic } from "../../src/lib/atomicSupport.ts";
+test("OKX control chain cannot authorize a BSC batch", async () => {
+  const cap = { atomic: { status: "supported" } };
+  const result = { "0xaa36a7": cap };
+  assert.equal(atomicState(result), "unknown");
+  assert.match(
+    await compareTestnets(async () => result),
+    /Chain 97 omitted.*Sepolia control · supported/,
+  );
+  assert.equal(diagnostic({ "0x61": {} }), "No atomic entry.");
+  assert.equal(
+    diagnostic({ "0x61": { atomic: true } }),
+    "Unrecognized atomic status.",
+  );
+  assert.equal(diagnostic({ result: {} }), "Nonstandard capability keys.");
+  assert.equal(diagnostic([]), "Unrecognized capability response.");
+  assert.equal(
+    (await atomicSupport("0x" + "11".repeat(20), async () => ({}))).detail,
+    "Chain 97 omitted.",
+  );
+});

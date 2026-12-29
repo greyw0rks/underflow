@@ -34,7 +34,7 @@ function code(e: unknown) {
 export async function atomicSupport(
   address: Address,
   query: Query,
-): Promise<{ state: AtomicState; error?: number }> {
+): Promise<{ state: AtomicState; error?: number; detail?: string }> {
   try {
     let response: unknown;
     try {
@@ -43,7 +43,10 @@ export async function atomicSupport(
       if (code(e) !== -32602) throw e;
       response = await deadline(query([address]));
     }
-    return { state: atomicState(response) };
+    const state = atomicState(response);
+    return state === "unknown"
+      ? { state, detail: diagnostic(response) }
+      : { state };
   } catch (e) {
     const c = code(e);
     return {
@@ -72,3 +75,36 @@ export const explanations: Record<AtomicState, string> = {
     "The wallet could not answer the capability check. Use one opening at a time.",
   timeout: "Wallet did not respond. Unlock it and try again.",
 };
+
+// Only for the read-only checker. Never use a control network to enable writes.
+export function diagnostic(raw: unknown): string {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    return "Unrecognized capability response.";
+  const map = raw as Record<string, unknown>;
+  if (!Object.keys(map).every((k) => /^0x[0-9a-f]+$/i.test(k)))
+    return "Nonstandard capability keys.";
+  const entry = map["0x61"] ?? map["0x0"];
+  if (entry === undefined) return "Chain 97 omitted.";
+  if (!entry || typeof entry !== "object" || Array.isArray(entry))
+    return "Invalid chain entry.";
+  return "atomic" in entry ? "Unrecognized atomic status." : "No atomic entry.";
+}
+export async function compareTestnets(query: () => Promise<unknown>) {
+  try {
+    const raw = await deadline(query());
+    const control = (raw as Record<string, unknown> | undefined)?.["0xaa36a7"];
+    const status = atomicState(raw);
+    const reference = atomicState({ "0x61": control });
+    return (
+      "Cross-check · " +
+      (status === "unknown"
+        ? diagnostic(raw)
+        : "Chain 97 returned " + status + ".") +
+      " Sepolia control · " +
+      (reference === "unknown" ? "not reported" : reference) +
+      "."
+    );
+  } catch {
+    return "Cross-check unavailable.";
+  }
+}
