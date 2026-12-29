@@ -21,5 +21,5 @@ trap 'kill "$server" 2>/dev/null || true; "$bin/pg_ctl" -D "$root/data" stop >/d
 for i in {1..30}; do curl -fsS "$TEAM_ORIGIN/app/team" -o /dev/null 2>/dev/null && break; sleep 1; done
 kill -0 "$server"
 node contracts/p2/session.mjs
-node contracts/p2/browser.cjs
+node --experimental-strip-types contracts/p2/browser.cjs
 if [ "${UI:-}" ]; then node contracts/p1/ui.cjs; fi

@@ -225,3 +225,67 @@ test("OKX control chain cannot authorize a BSC batch", async () => {
     "Chain 97 omitted.",
   );
 });
+
+import { cliffVesting, stagedGrant } from "../../sdk/schedules.ts";
+import { draftKey, seal, unseal } from "../../src/lib/draftVault.ts";
+import { parseUnits } from "viem";
+test("cliffs enforce locked schedules and preserve micro units", () => {
+  const lines = [{ recipient: "0x" + "11".repeat(20), amount: "1.000003" }];
+  const plan = cliffVesting(lines, 1000, 90, 25, 100);
+  assert.deepEqual(
+    plan.openings.map((r) => [r.start, r.seconds, r.amount, r.flags]),
+    [
+      [1000, 60, "0.25", 0],
+      [1060, 90 * 86400, "0.750003", 0],
+    ],
+  );
+  assert.equal(cliffVesting(lines, 1000, 90, 100, 100).openings.length, 1);
+  for (const invalid of [0, 101, 1.5])
+    assert.throws(() => cliffVesting(lines, 1000, 90, invalid, 100));
+  assert.throws(() => cliffVesting(lines, 90, 90, 10, 100));
+});
+test("milestone releases conserve totals per recipient and reject ambiguous plans", () => {
+  const lines = ["11", "22"].map((b) => ({
+    recipient: "0x" + b.repeat(20),
+    amount: "5.000001",
+  }));
+  const stages = [
+    { name: "Design", percent: 40 },
+    { name: "Launch", percent: 60 },
+  ];
+  const plan = stagedGrant(lines, stages, 7, 100);
+  assert.equal(plan.openings.length, 4);
+  assert.equal(
+    plan.openings.reduce((n, r) => n + parseUnits(r.amount, 6), 0n),
+    plan.total,
+  );
+  assert.deepEqual(
+    plan.openings.map((r) => r.amount),
+    ["2", "2", "3.000001", "3.000001"],
+  );
+  assert.throws(() =>
+    stagedGrant(lines, [stages[0], { name: "design", percent: 60 }], 7, 100),
+  );
+  assert.throws(() =>
+    stagedGrant(lines, [stages[0], { name: "Launch", percent: 59 }], 7, 100),
+  );
+  assert.throws(() =>
+    stagedGrant([{ ...lines[0], amount: "0.000001" }], stages, 7, 100),
+  );
+});
+test("Web Crypto draft round trip, fresh nonces, account isolation and backup integrity", async () => {
+  const pass = "test fixture only",
+    context = "97:wallet1:payroll",
+    data = { pending: "0x" + "22".repeat(32), amount: "12345.67" };
+  const key = await draftKey(pass);
+  const raw = await seal(context, key, data);
+  assert(!raw.includes(data.amount));
+  assert.notEqual(raw, await seal(context, key, data));
+  assert.deepEqual((await unseal(context, pass, raw)).value, data);
+  await assert.rejects(unseal("97:wallet2:payroll", pass, raw));
+  await assert.rejects(unseal(context, "another test passphrase", raw));
+  await assert.rejects(
+    unseal(context, pass, raw.slice(0, -9) + "AA" + raw.slice(-7)),
+  );
+  await assert.rejects(draftKey("short"));
+});

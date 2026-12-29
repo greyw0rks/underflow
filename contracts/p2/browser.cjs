@@ -100,7 +100,7 @@ const assert = require("node:assert/strict");
       "recipient,amount\n" +
       privateKeyToAccount(generatePrivateKey()).address +
       ",2";
-    await p.locator("input[type=file]").setInputFiles({
+    await p.locator('input[accept*="csv"]').setInputFiles({
       name: "run.csv",
       mimeType: "text/csv",
       buffer: Buffer.from(csv),
@@ -113,6 +113,63 @@ const assert = require("node:assert/strict");
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    const pass = "local test passphrase only";
+    const unlock = p.getByLabel("Draft passphrase");
+    const vault = p.getByText("Encrypted draft & recovery", { exact: true });
+    await vault.click();
+    await unlock.fill(pass);
+    await button("Save encrypted draft").click();
+    await p.getByText(/Saved. Save edits/).waitFor();
+    const downloaded = p.waitForEvent("download");
+    await button("Download saved backup").click();
+    const backup = require("node:fs").readFileSync(
+      await (await downloaded).path(),
+      "utf8",
+    );
+    assert(
+      backup.startsWith("uf1.") &&
+        !backup.includes(contact) &&
+        !backup.includes("1.23"),
+    );
+    await p.reload();
+    await vault.click();
+    await unlock.fill("wrong passphrase");
+    await button("Restore draft").click();
+    await p.getByText(/Cannot unlock/).waitFor();
+    await unlock.fill(pass);
+    p.once("dialog", (d) => d.accept());
+    await button("Restore draft").click();
+    await p.getByText("0 of 2 opened").waitFor();
+    const { draftKey, seal, unseal } =
+      await import("../../src/lib/draftVault.ts");
+    const context = await p.evaluate(() =>
+      Object.keys(localStorage).find((k) => k.includes(":payroll:")),
+    );
+    const { value } = await unseal(context, pass, backup);
+    const interrupted = await seal(context, await draftKey(pass), {
+      ...value,
+      unknown: true,
+    });
+    async function restoreFile(raw) {
+      await unlock.fill(pass);
+      p.once("dialog", (d) => d.accept());
+      await p
+        .getByLabel("Import encrypted backup")
+        .setInputFiles({
+          name: "test.ufdraft",
+          mimeType: "application/octet-stream",
+          buffer: Buffer.from(raw),
+        });
+    }
+    await restoreFile(interrupted);
+    await button("Resolve interruption").waitFor();
+    assert(await button("Create stream").isDisabled());
+    await restoreFile(backup);
+    await p.getByText("0 of 2 opened").waitFor();
+    assert.equal(writes, 0);
+    console.log(
+      "PASS encrypted backup, reload, wrong passphrase, interrupted queue, import without wallet writes",
+    );
     p.once("dialog", (d) => d.accept());
     await button("Clear queue").click();
     await p.getByRole("link", { name: "Vesting", exact: true }).click();
@@ -123,6 +180,38 @@ const assert = require("node:assert/strict");
       const box = p.getByLabel(check);
       assert((await box.isDisabled()) && !(await box.isChecked()));
     }
+    await button("Add vesting cliff").click();
+    await p.getByLabel("Recipient", { exact: true }).fill(contact);
+    await p.getByLabel("cUSDCMock amount").fill("10");
+    await button("Add recipient").click();
+    await p.getByLabel(/Cliff date/).fill("2040-06-01T12:00");
+    await button("Review schedule").click();
+    await button("Review allocations").click();
+    await p.getByText(/Cliff · Next/).waitFor();
+    await p.getByText(/Remainder · Queued/).waitFor();
+    await p.getByText(/Total · 10 cUSDCMock/).waitFor();
+    await p.goto(process.env.TEAM_ORIGIN + "/app/streams/new?preset=grants");
+    await button("Add milestones").click();
+    await p.getByLabel("Milestone 1", { exact: true }).fill("Design");
+    await p.getByLabel("Milestone 2", { exact: true }).fill("Delivery");
+    await p.getByLabel("Recipient", { exact: true }).fill(contact);
+    await p.getByLabel("cUSDCMock amount").fill("2.5");
+    await button("Add recipient").click();
+    await button("Review schedule").click();
+    await button("Confirm milestone and fund").waitFor();
+    assert.equal(await button("Batch next 2").count(), 0);
+    await vault.click();
+    await unlock.fill(pass);
+    await button("Save encrypted draft").click();
+    await p.getByText(/Saved. Save edits/).waitFor();
+    await p.reload();
+    await vault.click();
+    await unlock.fill(pass);
+    p.once("dialog", (d) => d.accept());
+    await button("Restore draft").click();
+    await p.getByText(/Delivery · Queued/).waitFor();
+    assert.equal(writes, 0);
+    console.log("PASS locked cliff schedule and milestone recovery");
     console.log(
       "PASS shared address selection, payroll queue, CSV, preview and locked vesting",
     );
@@ -137,7 +226,7 @@ const assert = require("node:assert/strict");
       if (preset === "recurring")
         await p.getByLabel(/Local start/).fill("2040-02-01T12:00");
       if (preset === "batch")
-        await p.locator("input[type=file]").setInputFiles({
+        await p.locator('input[accept*="csv"]').setInputFiles({
           name: "run.csv",
           mimeType: "text/csv",
           buffer: Buffer.from(csv),

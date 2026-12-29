@@ -1,4 +1,4 @@
-import { parseUnits, isAddress, zeroAddress } from "viem";
+import { formatUnits, parseUnits, isAddress, zeroAddress } from "viem";
 export type Program = "grants" | "recurring" | "batch";
 export type Line = { recipient: string; amount: string };
 export type Opening = Line & {
@@ -73,4 +73,81 @@ export function schedule(
         flags: recurring ? 2 : 0,
       });
   return { openings, total };
+}
+
+export type Stage = { name: string; percent: number };
+export function stagedGrant(
+  lines: Line[],
+  stages: Stage[],
+  days: number,
+  now: number,
+) {
+  const base = schedule("grants", lines, 0, days, 1, now);
+  if (
+    stages.length < 2 ||
+    stages.length > 12 ||
+    lines.length * stages.length > 100 ||
+    stages.some(
+      (s) =>
+        typeof s.name !== "string" ||
+        !s.name.trim() ||
+        s.name.length > 60 ||
+        !Number.isInteger(s.percent) ||
+        s.percent < 1,
+    ) ||
+    new Set(stages.map((s) => s.name.trim().toLowerCase())).size !==
+      stages.length ||
+    stages.reduce((n, s) => n + s.percent, 0) !== 100
+  )
+    throw Error(
+      "Use 2–12 unique milestones with whole percentages totaling 100 and up to 100 openings.",
+    );
+  const distributed = lines.map(() => 0n);
+  return {
+    total: base.total,
+    openings: stages.flatMap((stage, i) =>
+      base.openings.map((r, j) => {
+        const units = parseUnits(r.amount, 6);
+        const part =
+          i === stages.length - 1
+            ? units - distributed[j]
+            : (units * BigInt(stage.percent)) / 100n;
+        if (!part) throw Error("Allocation too small for these milestones.");
+        distributed[j] += part;
+        return { ...r, amount: formatUnits(part, 6), period: i + 1 };
+      }),
+    ),
+  };
+}
+export function cliffVesting(
+  lines: Line[],
+  start: number,
+  days: number,
+  percent: number,
+  now: number,
+) {
+  if (!start || !Number.isInteger(percent) || percent < 1 || percent > 100)
+    throw Error("Set a future cliff and a whole percentage from 1 to 100.");
+  const base = schedule("grants", lines, start, days, 1, now);
+  return {
+    total: base.total,
+    openings: base.openings.flatMap((r) => {
+      const units = parseUnits(r.amount, 6),
+        first = (units * BigInt(percent)) / 100n;
+      if (!first) throw Error("Allocation too small for the cliff.");
+      const tranche = { ...r, amount: formatUnits(first, 6), seconds: 60 };
+      if (units === first) return [tranche];
+      if (start + 60 > now + 3153600000)
+        throw Error("Cliff exceeds the scheduling window.");
+      return [
+        tranche,
+        {
+          ...r,
+          period: 2,
+          start: start + 60,
+          amount: formatUnits(units - first, 6),
+        },
+      ];
+    }),
+  };
 }

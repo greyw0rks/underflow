@@ -29,3 +29,19 @@ const {openings,total} = schedule("recurring", rows, now + 86400, 14, 3, now);
 ```
 
 The parameters are program, allocations, first start in Unix seconds, fixed days per period, period count and current Unix seconds. Use recurring for 2–12 periods of 7, 14 or 30 days. Use grants for one period of 1–3650 days or batch for one period with a fixed 60-second duration. Start zero means confirmation time for grants and batch. Amounts are per recipient per period. Total uses micro-units. Validate sender and excluded addresses using payroll before scheduling. The limit is 50 distinct recipients and 100 streams per plan. The SDK produces a preview only.
+
+## Cliff vesting and milestone grants in 0.3.0
+
+Import `cliffVesting` and `stagedGrant` from `@underflow/testnet-sdk/schedules`. Validate recipients with payroll first. Using rows and now from the scheduling example above:
+
+```ts
+const vest = cliffVesting(rows, now + 86400, 365, 25, now);
+const grant = stagedGrant(rows, [
+  {name:"Prototype", percent:40},
+  {name:"Delivery", percent:60},
+], 30, now);
+```
+
+Cliff arguments are lines, future cliff time in Unix seconds, whole days of subsequent accrual, whole percent and current Unix seconds. The first locked stream accrues over 60 seconds at the cliff. A second locked stream for any remainder begins immediately afterward. Each stream requires funding.
+
+Grant arguments are lines, 2–12 uniquely named stages totaling 100 whole percentage points, duration in days per stream and current time. Stage order is outermost. Confirm delivery before funding each row. No funds are committed for future stages. Both helpers round down to six decimals and allocate remaining units to the last tranche. Zero-value tranches are rejected. The helpers produce plans only.

@@ -1,4 +1,7 @@
 "use client";
+import {useDraft} from "./DraftBox";
+import {payroll as validatePayroll} from "../../../sdk/index";
+import {reconcileProgram} from "@/lib/program";
 import {DataMode} from "@/components/app/DataMode";
 
 import {notice,WalletNotice,preference,disconnected} from "@/lib/wallet";
@@ -79,11 +82,46 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
   const next=rows.find(row=>!row.id);
   const recipient=payroll?next?.recipient??"":draftRecipient;
   const amount=payroll?next?.amount??"":draftAmount;
-  const started=rows.some(r=>r.hash);
+  const [uncertain,mark]=useState(false);
+  const [advanced,expand]=useState(false);
+  const started=uncertain||rows.some(r=>r.hash);
   const [minutes,setMinutes]=useState(vesting?"259200":payroll?"43200":"60");
   const [start,setStart]=useState("");
   const [flags,setFlags]=useState(vesting?0:3);
   const [busy,setBusy]=useState(false);
+  function record(items=rows,unknown=uncertain){
+    return {rows:items,minutes,start,flags,unknown,utc:start?Date.parse(start):0};
+  }
+  const vault=useDraft(account,"payroll",()=>{
+    if(!rows.length||draftAmount||draftRecipient)throw Error("Finish adding recipients first.");
+    if(start&&!Number.isFinite(Date.parse(start)))throw Error("Check the date.");
+    return record();
+  },data=>{
+    if(!account||!Array.isArray(data.rows)||typeof data.start!=="string"||data.utc!==(data.start?Date.parse(data.start):0)||typeof data.minutes!=="string"||!Number.isSafeInteger(+data.minutes)||+data.minutes<1||+data.minutes>52560000||!Number.isInteger(data.flags)||data.flags<0||data.flags>7||typeof data.unknown!=="boolean")throw Error("Invalid draft or changed time zone.");
+    validatePayroll(data.rows,account,[legacy,v2,nextEscrow,token,standard,acl]);
+    let waiting=false;
+    const seen=new Set<string>();
+    for(const r of data.rows){
+      if(typeof r.amount!=="string"||r.hash!==undefined&&(waiting||typeof r.hash!=="string"||!/^0x[a-f0-9]{64}$/i.test(r.hash)||seen.has(r.hash.toLowerCase()))||r.id!==undefined&&(!r.hash||typeof r.id!=="string"||!/^\d{1,36}$/.test(r.id)))throw Error("Invalid payment history.");
+      if(r.hash)seen.add(r.hash.toLowerCase());
+      if(!r.id)waiting=true;
+    }
+    if(data.unknown&&(!waiting||data.rows.find(r=>!r.id)?.hash))throw Error("Invalid pending state.");
+    setRows(data.rows);setMinutes(data.minutes);setFlags(data.flags);setStart(data.start);mark(data.unknown);setAmount("");setRecipient("");setHash(undefined);
+  });
+  async function recover(){
+    if(!next||!account)return;
+    const value=prompt("Paste the BSC testnet transaction hash. Leave blank only if you verified no transaction was submitted.");
+    if(value===null)return;
+    if(!value&&!confirm("Only retry after confirming no payment was sent or pending. Clear the interruption marker?"))return;
+    if(value&&(!/^0x[a-f0-9]{64}$/i.test(value)||rows.some(r=>r.hash?.toLowerCase()===value.toLowerCase()))){setMessage("Use a valid, unused transaction hash.");return}
+    setBusy(true);
+    try{
+      const items=rows.map(r=>r===next?{...r,hash:value||undefined}:r);
+      if(value)await reconcileProgram(account,[{recipient:next.recipient,amount:next.amount,start:start?Date.parse(start)/1000:0,seconds:+minutes*60,period:1,flags}],{kind:"single",size:1,ref:value});
+      await vault.checkpoint(record(items,false));setRows(items);mark(false);setMessage(value?"Receipt matched. Check opening to complete this row.":"Check wallet history before signing.");
+    }catch(e){setMessage(notice(e))}finally{setBusy(false)}
+  }
   const configured=!!escrow && isAddress(escrow) && escrow !== zeroAddress;
   const routeId=useParams<{id?:string}>()?.id;
   const detail=mode==="Stream details",all=mode==="Testnet streams",insights=mode==="Insights",activity=mode==="Activity";
@@ -335,7 +373,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
         if(!confirm("Allow the Next escrow to transfer your confidential tokens for 10 minutes? This operator permission has no amount limit.")){setMessage("Request cancelled.");return;}
         tx=await wallet.writeContract({...base,address:token,functionName:"setOperator",args:[escrow,Number(blockTime)+600]});
       }else if(action==="Create stream"){
-        if(payroll&&(!next||next.hash||draftAmount||draftRecipient))throw new WalletNotice("Finish adding recipients and check pending receipts first.");
+        if(payroll&&(uncertain||!next||next.hash||draftAmount||draftRecipient))throw new WalletNotice("Finish adding recipients and check pending receipts first.");
         if(!await client.readContract({address:token,abi,functionName:"isOperator",args:[user,escrow]}))throw new WalletNotice("Authorize the escrow first.");
         if(!isAddress(recipient)||[legacy,v2,nextEscrow,token,standard,acl].some(a=>same(recipient,a))||recipient===zeroAddress||same(user,recipient))throw new WalletNotice("Enter a different recipient wallet.");
         if(!/^\d+(\.\d{1,6})?$/.test(amount)||parseUnits(amount,6)<=0n||parseUnits(amount,6)>=2n**64n)throw new WalletNotice("Enter a positive uint64 amount with up to six decimals.");
@@ -359,8 +397,16 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
         setMessage("Encrypting the allocation locally…");
         const proof=await fhe.encryptValue({contractAddress:escrow,userAddress:user,value:{type:"uint64",value:parseUnits(amount,6)}});
         if(!same((await wallet.getAddresses())[0],user)||await client.getChainId()!==97||document.hidden)throw new WalletNotice("Wallet or view changed. Retry creation.");
+        if(payroll){
+          await vault.checkpoint(record(rows,true));
+          if(!same((await wallet.getAddresses())[0],user)||await client.getChainId()!==97||document.hidden)throw new WalletNotice("Wallet or view changed. Check the saved draft.");
+          mark(true)
+        }
         tx=await wallet.writeContract({...base,functionName:"open",args:[recipient,BigInt(begins),BigInt(minutes)*60n,flags,proof.encryptedValue,proof.inputProof]});
-        if(payroll)setRows(prev=>prev.map(r=>r===next?{...r,hash:tx}:r));
+        if(payroll){
+          const items=rows.map(r=>r===next?{...r,hash:tx}:r);
+          setHash(tx);setRows(items);mark(false);await vault.checkpoint(record(items,false));
+        }
         setAmount("");
       }else if(action==="Withdraw earned"&&limit){
         setMessage("Encrypting the withdrawal limit…");
@@ -381,14 +427,19 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
       setHash(tx);setMessage("Waiting for a receipt…");
       const receipt=await client.waitForTransactionReceipt({hash:tx,timeout:90000});
       if(receipt.status!=="success"){
-        if(payroll)setRows(prev=>prev.map(r=>r.hash===tx?{...r,hash:undefined}:r));
+        if(payroll&&(action==="Check opening"||action==="Create stream")){
+          const items=rows.map(r=>r===next?{...r,hash:undefined}:r);setRows(items);await vault.checkpoint(record(items,false));
+        }
         throw new WalletNotice("Transaction reverted.");
       }
       const {parseEventLogs}=await import("viem");
       const opened=parseEventLogs({abi,logs:receipt.logs,eventName:"Opened"}).find(l=>l.address.toLowerCase()===escrow.toLowerCase());
       if((action==="Create stream"||action==="Check opening")&&(!opened||!same(opened.args.owner,recipient)||!same(opened.args.sender,user)))throw new WalletNotice("Opening not verified. Check the receipt before retrying.");
       if(opened&&(action==="Create stream"||action==="Check opening")){
-        if(payroll)setRows(prev=>prev.map(r=>r.hash===tx?{...r,id:String(publicId(opened.args.id,nextEscrow))}:r));
+        if(payroll&&next){
+          const [verified]=await reconcileProgram(user,[{recipient,amount,start:start?Date.parse(start)/1000:0,seconds:+minutes*60,period:1,flags}],{kind:"single",ref:tx,size:1});
+          const items=rows.map(r=>r===next?{...r,...verified}:r);setRows(items);await vault.checkpoint(record(items,false));
+        }
         setId(String(publicId(opened.args.id,nextEscrow)));setMessage("Stream #"+publicId(opened.args.id,nextEscrow)+" created. Open it to verify funding.");return}
       setSettlement(action==="Retry refund"||action==="Cancel stream"||action==="Withdraw earned");
       if(action==="Transfer NFT")setNewOwner("");
@@ -399,7 +450,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
       setMessage(notice(error));
     }finally{setBusy(false);if(!action.startsWith("Reveal")&&action!=="Check index")reload()}
   }
-  const button=(label:Action,primary=false,disabled=false)=><button className={primary?"btn btn-primary":"btn"} disabled={busy||disabled||(label!=="Connect wallet"&&(!account||!configured))} onClick={()=>void run(label)}>{label}</button>;
+  const button=(label:Action,primary=false,disabled=false)=><button className={primary?"btn btn-primary":"btn"} disabled={busy||vault.busy||disabled||(label!=="Connect wallet"&&(!account||!configured))} onClick={()=>void run(label)}>{label}</button>;
   const form=all||mode==="Create stream";
   const enabled=!!current&&!!status&&!["completed","cancelled"].includes(status.status);
   const sender=same(account,current?.sender);
@@ -469,20 +520,24 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
         <div className="lv-track"><div style={{width:status.percent+"%"}}/></div><p>{status.elapsed} / {current.duration} seconds · Effective start {new Date(current.start*1000).toLocaleString()}</p>
         <p>{current.stopped?"Cancelled "+new Date(current.stopped*1000).toLocaleString():current.paused?"Paused · "+(current.duration-status.elapsed)+" active seconds left":"End "+new Date((current.start+current.duration)*1000).toLocaleString()}</p>
         <a href={"https://testnet.bscscan.com/nft/"+escrowFor(BigInt(current.id))+"/"+localId(BigInt(current.id))} target="_blank" rel="noreferrer">View stream NFT ↗</a></div></div>}
-      {mode==="Create stream"&&<div className="lv-actions">{["Single stream","Payroll","Vesting","Grants","Recurring payroll","Batch payments"].map((label,i)=><Link key={label} className={(title?label===title:i===(payroll?1:vesting?2:0))?"lv-primary":""} onClick={e=>{if(busy||(rows.length||program)&&!confirm("Leave this queue? Only submitted transactions survive."))e.preventDefault()}} href={"/app/streams/new"+["","?preset=payroll","?preset=vesting","?preset=grants","?preset=recurring","?preset=batch"][i]}>{label}</Link>)}</div>}
+      {mode==="Create stream"&&<div className="lv-actions">{["Single stream","Payroll","Vesting","Grants","Recurring payroll","Batch payments"].map((label,i)=><Link key={label} className={(title?label===title:i===(payroll?1:vesting?2:0))?"lv-primary":""} onClick={e=>{if(busy||(rows.length||program)&&!confirm("Leave this queue? Unsaved edits will be lost."))e.preventDefault()}} href={"/app/streams/new"+["","?preset=payroll","?preset=vesting","?preset=grants","?preset=recurring","?preset=batch"][i]}>{label}</Link>)}</div>}
       {(form||detail)&&<fieldset id="create" disabled={busy}>
         <div className="test-grid">{form&&<article>
           {program&&<WalletCheck connected={!!account}/>}
-          {program?(account?<Programs key={account} account={account} program={program} lock={setBusy} controls={<>{button("Authorize escrow")}{button("Revoke operator")}</>}/>:<p>Connect a BSC testnet wallet to prepare {title?.toLowerCase()}.</p>):<>
+          {vesting&&<button className="btn" onClick={()=>{if(!advanced||confirm("Leave the cliff plan? Save a draft first."))expand(!advanced)}}>{advanced?"Use linear vesting":"Add vesting cliff"}</button>}
+          {program||advanced?(account?<Programs key={account} account={account} program={program??"grants"} cliff={advanced} lock={setBusy} controls={<>{button("Authorize escrow")}{button("Revoke operator")}</>}/>:<p>Connect a BSC testnet wallet to prepare {advanced?"cliff vesting":title?.toLowerCase()}.</p>):<>
           <h2>{payroll?"Build a pay run":vesting?"Fund a vesting allocation":"Fund a stream · Next"}</h2>
           {vesting&&<p>Fixed cUSDCMock terms. The full funded balance vests linearly. No pause, cancellation or transfer. Verify the deposit after confirmation.</p>}
-          {payroll&&<p>Up to 50 wallets. Each row opens one linear stream, signed individually. A blank start means each begins on confirmation. Leaving clears this queue. Verify actual funding for every receipt.</p>}
+          {payroll&&<p>Up to 50 wallets. Each row opens one linear stream, signed individually. A blank start means each begins on confirmation. Save an encrypted copy to resume later. Verify actual funding for every receipt.</p>}
+          {payroll&&account&&vault.box}
+          <fieldset disabled={vault.busy}>
+          {payroll&&uncertain&&<><p>Interrupted payment. Check wallet history before continuing.</p><button className="btn" onClick={()=>void recover()}>Resolve interruption</button></>}
           {!started&&<>
           {account&&<Contacts key={account} account={account} onPick={setRecipient}/>}
           <label>Recipient<input placeholder="0x…" value={draftRecipient} onChange={e=>setRecipient(e.target.value.trim())}/></label>
           <label>cUSDCMock amount<input type="password" autoComplete="off" inputMode="decimal" value={draftAmount} onChange={e=>setAmount(e.target.value)}/></label>
           </>}
-          {payroll&&(account?<Queue key={account} rows={rows} account={account} blocked={[legacy,v2,nextEscrow,token,standard,acl]} recipient={draftRecipient} amount={draftAmount} onChange={items=>{setRows(items);setRecipient("");setAmount("")}}/>:<p>Connect your sending wallet to build the queue.</p>)}
+          {payroll&&!uncertain&&(account?<Queue key={account} rows={rows} account={account} blocked={[legacy,v2,nextEscrow,token,standard,acl]} recipient={draftRecipient} amount={draftAmount} onChange={items=>{if(!items.length)vault.detach();setRows(items);setRecipient("");setAmount("")}}/>:<p>Connect your sending wallet to build the queue.</p>)}
           <fieldset disabled={started}>
           {(payroll||vesting)&&<div>{(vesting?[90,180,365,730]:[7,14,30]).map(days=><button key={days} type="button" className="btn" onClick={()=>setMinutes(String(days*1440))}>{days} days</button>)}</div>}
           <label>Duration in minutes<input type="number" min="1" value={minutes} onChange={e=>setMinutes(e.target.value)}/></label>
@@ -492,9 +547,9 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
           </fieldset>
           {vesting&&<Timeline start={start} minutes={minutes}/>}
           {payroll&&next&&<p>Next recipient · {next.recipient}</p>}
-          {button("Authorize escrow")}{button("Create stream",true,payroll&&(!next||!!next.hash||!!draftAmount||!!draftRecipient))}
+          {button("Authorize escrow")}{button("Create stream",true,payroll&&(uncertain||!next||!!next.hash||!!draftAmount||!!draftRecipient))}
           {payroll&&next?.hash&&button("Check opening")}{payroll&&button("Revoke operator")}
-          <p>Authorize for ten minutes, then sign a balance check and creation. Funding can still change. Check the actual funded amount after confirmation.</p></>}
+          <p>Authorize for ten minutes, then sign a balance check and creation. Funding can still change. Check the actual funded amount after confirmation.</p></fieldset></>}
         </article>}
         {(all||current)&&<article id="manage">
           <h2>Manage entitlement</h2>
