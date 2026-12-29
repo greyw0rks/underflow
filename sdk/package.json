@@ -1,6 +1,6 @@
 {
   "name": "@underflow/testnet-sdk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "private": true,
   "exports": {
@@ -11,6 +11,14 @@
     "./schedules": {
       "types": "./dist/schedules.d.ts",
       "import": "./dist/schedules.js"
+    },
+    "./vault": {
+      "types": "./dist/vault.d.ts",
+      "import": "./dist/vault.js"
+    },
+    "./events": {
+      "types": "./dist/events.d.ts",
+      "import": "./dist/events.js"
     }
   },
   "files": [
@@ -21,7 +29,7 @@
     "viem": "^2.0.0"
   },
   "scripts": {
-    "build": "tsc index.ts schedules.ts --module NodeNext --target es2022 --strict --skipLibCheck --declaration --outDir dist",
+    "build": "tsc index.ts vault.ts events.ts schedules.ts --module NodeNext --target es2022 --strict --skipLibCheck --declaration --outDir dist",
     "prepack": "npm run build"
   }
 }

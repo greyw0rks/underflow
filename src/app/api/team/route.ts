@@ -166,6 +166,8 @@ async function team(c: PoolClient, actor: string, b: Body) {
     [
       "policy",
       "approvals",
+      "schedulePayroll",
+      "stopPayroll",
       "review",
       "propose",
       "approve",

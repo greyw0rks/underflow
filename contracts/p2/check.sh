@@ -11,8 +11,10 @@ db -q -f contracts/teams.sql
 db -q -f contracts/p2/contacts.sql
 db -q -f contracts/p2/mail.sql
 db -q -1 -f contracts/p2/governance.sql
+db -q -1 -f contracts/p2/automation.sql
 export TEAM_DATABASE_URL="postgresql://underflow_team_app@localhost/postgres?host=$(node -p 'encodeURIComponent(process.argv[1])' "$root")"
 export BSC_TESTNET_RPC_URL=http://127.0.0.1:3090
+unset UNDERFLOW_WEBHOOK_SECRET UNDERFLOW_WEBHOOK_ORG UNDERFLOW_WEBHOOK_URL UNDERFLOW_WEBHOOK_SINCE
 export RESEND_API_KEY=test-fixture RESEND_FROM=underflow@example.invalid
 export TEAM_ORIGIN=http://127.0.0.1:3089 UNDERFLOW_ORIGIN=http://127.0.0.1:3089
 node_modules/.bin/next start -H 127.0.0.1 -p 3089 > "$root/next.log" 2>&1 &
@@ -20,6 +22,6 @@ server=$!
 trap 'kill "$server" 2>/dev/null || true; "$bin/pg_ctl" -D "$root/data" stop >/dev/null' EXIT
 for i in {1..30}; do curl -fsS "$TEAM_ORIGIN/app/team" -o /dev/null 2>/dev/null && break; sleep 1; done
 kill -0 "$server"
-node contracts/p2/session.mjs
+node --experimental-strip-types contracts/p2/session.mjs
 node --experimental-strip-types contracts/p2/browser.cjs
 if [ "${UI:-}" ]; then node contracts/p1/ui.cjs; fi

@@ -145,6 +145,7 @@ export default function OverviewPage(){
         <div><div className="lv-kicker"><i/>BSC TESTNET · CHAIN 97</div><h1>Stream overview<span>.</span></h1></div>
         <div className="lv-actions">
           <button aria-label="Refresh chain data" disabled={reading} onClick={()=>setRefresh(n=>n+1)}><RefreshCw className={reading?"spin":""}/></button>
+          <Link href="/app/milestones">Milestone vault</Link>
           <Link href="/app/assets">Test tokens</Link>
           <Link className="lv-primary" href="/app/streams/new"><Plus/>Create stream</Link>
         </div>

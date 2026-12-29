@@ -176,6 +176,8 @@ console.log(
   await op(a, "policy", policy, 403);
   await op(o, "policy", { ...policy, daily: "1" }, 400);
   await op(o, "policy", policy);
+  const { automation } = await import("./automation-test.mjs");
+  await automation({ op, o, e, a, v, org, draft });
   await op(
     e,
     "propose",

@@ -119,3 +119,68 @@ export function client(
     },
   };
 }
+
+export function api(
+  origin = "https://underflow-g9jg.onrender.com",
+  request: typeof fetch = fetch,
+) {
+  async function get(path: string, signal?: AbortSignal) {
+    const res = await request(new URL("/api/v1/" + path, origin), {
+      signal,
+      credentials: "omit",
+    });
+    if (!res.ok) throw Error("Underflow API status " + res.status);
+    const data = await res.json();
+    if (data?.version !== 1 || data.chainId !== 97)
+      throw Error("Unexpected API version or network");
+    return data;
+  }
+  return {
+    async streams(page = 0, activity = false, signal?: AbortSignal) {
+      if (!Number.isInteger(page) || page < 0 || page > 10000)
+        throw Error("Invalid page");
+      const data = await get(
+        "streams?page=" + page + "&activity=" + Number(activity),
+        signal,
+      );
+      if (
+        !Array.isArray(data.streams) ||
+        !data.streams.every(
+          (s: Stream) => isAddress(s.sender) && isAddress(s.owner),
+        )
+      )
+        throw Error("Invalid streams");
+      return data as {
+        streams: Stream[];
+        block: string;
+        timestamp: number;
+        count: string;
+        settlements: unknown[] | null;
+        more: boolean;
+        unverified: number;
+      };
+    },
+    async milestone(id: string, signal?: AbortSignal) {
+      if (!/^[1-9]\d{0,75}$/.test(id)) throw Error("Invalid ID");
+      const data = await get("milestones?id=" + id, signal);
+      if (
+        data.id !== id ||
+        !isAddress(data.sponsor) ||
+        !isAddress(data.recipient) ||
+        !/^0x[a-fA-F0-9]{64}$/.test(data.terms)
+      )
+        throw Error("Invalid milestone");
+      return data as {
+        id: string;
+        vault: Address;
+        sponsor: Address;
+        recipient: Address;
+        terms: `0x${string}`;
+        approvals: number;
+        quorum: number;
+        deadline: number;
+        state: "approved" | "expired" | "pending";
+      };
+    },
+  };
+}

@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { createHash } from "node:crypto";
+import { fingerprint as digestPlan, materialize } from "./automation";
 import { parseUnits } from "viem";
 import { teamPlan, type Draft } from "./teamPlan";
 export class Problem extends Error {
@@ -85,23 +85,43 @@ export async function controls(
     [org],
   );
   const eligible = `(SELECT count(*)::int FROM underflow_team.votes v JOIN underflow_team.members m ON m.org=r.org AND m.wallet=v.reviewer WHERE v.request=r.id AND m.role IN ('owner','admin') AND v.voted>=m.joined)`;
+  if (action === "stopPayroll") {
+    check(
+      typeof b.id === "string" &&
+        /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(b.id),
+    );
+    const [stopped] = await query(
+      "UPDATE underflow_team.cycles SET stopped=true WHERE org=$1 AND id=$2 AND (maker=$3 OR $4) AND NOT stopped RETURNING id",
+      [org, b.id, actor, admin],
+    );
+    check(stopped, 403, denied);
+    await query(
+      "UPDATE underflow_team.requests SET state='cancelled' WHERE org=$1 AND cycle=$2 AND state='open'",
+      [org, b.id],
+    );
+    await log(b.id);
+    return { ok: true };
+  }
   if (action === "approvals") {
+    await materialize(c, org);
+    const cycles = await query(
+      "SELECT id,maker,starts,days,remaining FROM underflow_team.cycles WHERE org=$1 AND ($2 OR maker=$3) AND revision=$4 AND NOT stopped AND remaining>0 ORDER BY starts",
+      [org, admin, actor, policy?.revision],
+    );
     const rows = await query(
-      `SELECT r.id,maker,fingerprint,expires,created,${eligible} AS votes,
+      `SELECT r.id,cycle,maker,fingerprint,expires,created,${eligible} AS votes,
     EXISTS(SELECT FROM underflow_team.votes WHERE request=r.id AND reviewer=$2) AS voted
     FROM underflow_team.requests r WHERE org=$1 AND ($3 OR maker=$2) AND state='open' AND expires>clock_timestamp() AND revision=$4 ORDER BY created DESC`,
       [org, actor, admin, policy?.revision],
     );
     await log();
-    return { policy, spent: admin ? usage.spent : undefined, rows };
+    return { cycles, policy, spent: admin ? usage.spent : undefined, rows };
   }
   check(policy, 409, "The owner must set spending limits first.");
   const prepare = (maker: string, input = b.draft) => {
     try {
       const plan = teamPlan(input as Draft, maker);
-      const fingerprint = createHash("sha256")
-        .update(JSON.stringify([org, maker, policy.revision, plan.draft]))
-        .digest("hex");
+      const fingerprint = digestPlan(org, maker, policy.revision, plan.draft);
       return { ...plan, fingerprint };
     } catch {
       throw new Problem(
@@ -110,6 +130,41 @@ export async function controls(
       );
     }
   };
+  if (action === "schedulePayroll") {
+    check(policy.revision === b.revision, 409, "Refresh the policy.");
+    const plan = prepare(actor);
+    const d = plan.draft;
+    check(
+      d.program === "grants" &&
+        [7, 14, 30].includes(d.days) &&
+        d.start > Math.floor(Date.now() / 1000) &&
+        typeof b.runs === "number" &&
+        Number.isInteger(b.runs) &&
+        b.runs >= 2 &&
+        b.runs <= 12 &&
+        d.start + (b.runs - 1) * d.days * 86400 <
+          Math.floor(Date.now() / 1000) + 3153600000,
+      400,
+      "Choose a future start, 7, 14 or 30 days and 2–12 runs.",
+    );
+    check(
+      plan.total <= BigInt(policy.per_plan),
+      409,
+      "Plan exceeds the team limit.",
+    );
+    const [{ n }] = await query(
+      "SELECT count(*)::int n FROM underflow_team.cycles WHERE org=$1 AND NOT stopped AND remaining>0 AND revision=$2",
+      [org, policy.revision],
+    );
+    check(n < 20, 409, "Limit of 20 schedules reached.");
+    const [row] = await query(
+      "INSERT INTO underflow_team.cycles(org,maker,revision,draft,total,starts,days,remaining) VALUES($1,$2,$3,$4,$5,to_timestamp($6),$7,$8) RETURNING id",
+      [org, actor, policy.revision, d, plan.total, d.start, d.days, b.runs],
+    );
+    await log(row.id);
+    await materialize(c, org);
+    return { id: row.id };
+  }
   if (action === "propose") {
     check(b.revision === policy.revision, 409, "Refresh the policy.");
     const plan = prepare(actor);

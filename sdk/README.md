@@ -45,3 +45,30 @@ const grant = stagedGrant(rows, [
 Cliff arguments are lines, future cliff time in Unix seconds, whole days of subsequent accrual, whole percent and current Unix seconds. The first locked stream accrues over 60 seconds at the cliff. A second locked stream for any remainder begins immediately afterward. Each stream requires funding.
 
 Grant arguments are lines, 2–12 uniquely named stages totaling 100 whole percentage points, duration in days per stream and current time. Stage order is outermost. Confirm delivery before funding each row. No funds are committed for future stages. Both helpers round down to six decimals and allocate remaining units to the last tranche. Zero-value tranches are rejected. The helpers produce plans only.
+
+## Developer API and signed events in 0.4.0
+
+Use Node 22 and viem 2. The default origin is the Render testnet deployment. Public reads omit cookies.
+
+```ts
+import {api} from "@underflow/testnet-sdk";
+import {milestoneDigest, vaultAbi, vaultAddress} from "@underflow/testnet-sdk/vault";
+const reader = api();
+const page = await reader.streams(0, true);
+// For an existing milestone use await reader.milestone("1").
+const digest = milestoneDigest("Unique agreed reference and acceptance criteria");
+```
+
+GET /api/v1/streams accepts page 0–10000, activity 0 or 1 and an optional public stream id. The response includes chainId 97, version 1, snapshot block, timestamp, count, streams and matched public activity. A null settlements field means the index was unavailable. GET /api/v1/milestones?id=1 returns the public vault, sponsor, recipient, terms digest, approval count, threshold, deadline and pending, approved or expired state. A missing award returns 404. Approved and expired describe claim eligibility. Check the encrypted paid total separately. There is no write endpoint for signing, private amounts or team data.
+
+For an opted-in server webhook, use the exact UTF-8 request body and server secret. Example for a Node receiver using the Fetch API:
+
+```ts
+import {verifyEvent} from "@underflow/testnet-sdk/events";
+const event = verifyEvent(await request.text(),
+  request.headers.get("x-underflow-timestamp") ?? "",
+  request.headers.get("x-underflow-signature") ?? "",
+  process.env.UNDERFLOW_WEBHOOK_SECRET!);
+```
+
+Reject verification exceptions. Persist event.id with a uniqueness constraint before processing. Acknowledge accepted and duplicate deliveries with a 2xx response. The HMAC-SHA256 signature covers the timestamp, a dot and the raw body. The verifier accepts five minutes of clock skew. Payloads contain only version, id, type and created. A release is an authorization, never settlement proof.

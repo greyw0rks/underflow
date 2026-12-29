@@ -287,6 +287,7 @@ export default function Programs({
           : explain[program]}
       </p>
       {vault.box}
+      {program==="grants"&&!cliff&&<p><Link href="/app/milestones">Use the separate onchain milestone vault ↗</Link></p>}
       <p>
         Test tokens only. Use externally owned wallets. Review your schedule
         before saving an encrypted draft. Unsaved changes clear when you leave.

@@ -173,6 +173,12 @@ Withdrawable = accrued − previously_withdrawn`}
             <p>For <a href="/app/streams/new?preset=vesting">vesting</a>, choose a future start and duration. The funded balance unlocks linearly. Pause, cancellation and transfer stay disabled.</p>
             <p>Encrypted drafts use one browser slot per sending wallet and workflow. Save your plan with a unique passphrase and download a fresh backup after payment activity. Restore on the same chain and wallet. An old backup may omit later payments. If interrupted, check wallet history and reconcile the receipt before signing again. Receipt checks cannot prove the confidential funded amount.</p>
             <p>For cliff vesting, the first locked stream starts at the cliff and accrues over 60 seconds. A separate locked stream starts one minute later for the remainder. Fund both before the cliff. For milestone grants, confirm each deliverable manually before funding its stream. Unfunded milestones depend on the sender.</p>
+            <h3>Automated payroll requests</h3>
+            <p>In Team → Approvals, select Automate payroll requests on a new request. Schedule 2–12 periods spaced 7, 14 or 30 days apart. Each period gets a separate approval window up to 24 hours before its start. Review and sign each run in time. Missed periods are skipped. Stop a schedule to cancel its pending requests.</p>
+            <h3>Onchain milestone approvals</h3>
+            <p>The <a href="/app/milestones">milestone vault</a> is a separate testnet contract outside Team limits. Fund each milestone separately. Two or more independent reviewers must attest to the same terms. Once quorum is reached, only the recipient can claim. Otherwise the sponsor can reclaim after expiry. Verify actual deposits and revoke the operator after funding.</p>
+            <h3>Developer API</h3>
+            <p>Read public metadata at <a href="/api/v1/streams">/api/v1/streams</a> or query /api/v1/milestones?id=1 with an existing award ID. SDK 0.4.0 includes typed readers and a server webhook verifier. Outbound events require operator configuration.</p>
             <h3>Important limitations</h3>
             <ul className="docs-list">
               <li>Authorized people can copy information they receive. Revocation cannot erase it.</li>

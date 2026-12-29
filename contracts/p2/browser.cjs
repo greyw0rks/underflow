@@ -83,6 +83,24 @@ const assert = require("node:assert/strict");
     assert(data.rows.some((r) => r.action === "review"));
     assert(!JSON.stringify(data).includes("1.345678"));
     console.log("PASS mobile spending policy, proposal, protected JSON export");
+    await p.getByLabel("Automate payroll requests").check();
+    await p.getByLabel(/One wallet,amount/).fill(contact + ",1.25");
+    const when = new Date(Date.now() + 12 * 3600000);
+    await p
+      .getByLabel(/Local start/)
+      .fill(
+        new Date(+when - when.getTimezoneOffset() * 60000)
+          .toISOString()
+          .slice(0, 16),
+      );
+    p.once("dialog", (d) => d.accept());
+    await button("Schedule payroll").click();
+    await button("Stop schedule").waitFor();
+    await p.getByText(/Scheduled payroll ·/).waitFor();
+    p.once("dialog", (d) => d.accept());
+    await button("Stop schedule").click();
+    await p.getByText("Payroll stopped.").waitFor();
+    console.log("PASS mobile payroll scheduling and stop");
     await button("Notifications").click();
     await p.getByText("No notifications yet.").waitFor();
     await p.getByRole("link", { name: /Personal payroll/ }).click();
@@ -153,13 +171,11 @@ const assert = require("node:assert/strict");
     async function restoreFile(raw) {
       await unlock.fill(pass);
       p.once("dialog", (d) => d.accept());
-      await p
-        .getByLabel("Import encrypted backup")
-        .setInputFiles({
-          name: "test.ufdraft",
-          mimeType: "application/octet-stream",
-          buffer: Buffer.from(raw),
-        });
+      await p.getByLabel("Import encrypted backup").setInputFiles({
+        name: "test.ufdraft",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.from(raw),
+      });
     }
     await restoreFile(interrupted);
     await button("Resolve interruption").waitFor();
@@ -377,6 +393,17 @@ const assert = require("node:assert/strict");
     console.log(
       "PASS mobile wallet choice, sign-in, team creation, invite, session restore, logout",
     );
+    await p.goto(process.env.TEAM_ORIGIN + "/app/milestones");
+    await p.getByText("Fund a milestone", { exact: true }).click();
+    await p.getByLabel(/Agreed terms/).fill("Local acceptance test");
+    await p.getByText(/^0x[0-9a-f]{64}$/).waitFor();
+    assert(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    assert.equal(writes, 0);
+    console.log("PASS milestone terms and mobile layout");
   } finally {
     await browser.close();
   }

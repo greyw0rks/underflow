@@ -11,6 +11,7 @@ import {
 import { notice } from "@/lib/wallet";
 
 type Row = {
+  cycle?: string;
   id: string;
   maker: string;
   votes: number;
@@ -19,6 +20,13 @@ type Row = {
   fingerprint: string;
 };
 type Board = {
+  cycles: {
+    id: string;
+    maker: string;
+    starts: string;
+    days: number;
+    remaining: number;
+  }[];
   policy?: {
     quorum: number;
     daily: string;
@@ -60,6 +68,8 @@ export function Controls({
   const [board, set] = useState<Board>(),
     [message, say] = useState(""),
     [busy, wait] = useState(false);
+  const [repeat, repeats] = useState(false),
+    [runs, setRuns] = useState("4");
   const [draft, edit] = useState(initial),
     [date, when] = useState("");
   const [review, show] = useState<{
@@ -239,28 +249,67 @@ export function Controls({
                   standard wallet.
                 </p>
                 <label>
-                  Schedule
-                  <select
-                    value={draft.program}
+                  <input
+                    type="checkbox"
+                    checked={repeat}
                     onChange={(e) => {
-                      const program = e.target.value as Draft["program"];
+                      repeats(e.target.checked);
                       edit({
                         ...draft,
-                        program,
-                        periods: program === "recurring" ? 2 : 1,
-                        days: program === "batch" ? 1 : 14,
+                        program: e.target.checked ? "grants" : "batch",
+                        days: e.target.checked ? 14 : 1,
+                        periods: 1,
                       });
                     }}
-                  >
-                    <option value="batch">Payment · 60 seconds</option>
-                    <option value="grants">
-                      Payroll or grant · fixed linear
-                    </option>
-                    <option value="recurring">
-                      Recurring payroll · cancelable
-                    </option>
-                  </select>
+                  />{" "}
+                  Automate payroll requests
                 </label>
+                {repeat ? (
+                  <>
+                    <p>
+                      Each run creates a separate locked linear payroll request
+                      up to 24 hours before its start. Repeat every 7, 14 or 30
+                      days. Reviewers and your wallet must authorize each run
+                      before the start. Missed periods are skipped.
+                    </p>
+                    <label>
+                      Number of runs
+                      <input
+                        type="number"
+                        min="2"
+                        max="12"
+                        value={runs}
+                        onChange={(e) => setRuns(e.target.value)}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <label>
+                      Schedule
+                      <select
+                        value={draft.program}
+                        onChange={(e) => {
+                          const program = e.target.value as Draft["program"];
+                          edit({
+                            ...draft,
+                            program,
+                            periods: program === "recurring" ? 2 : 1,
+                            days: program === "batch" ? 1 : 14,
+                          });
+                        }}
+                      >
+                        <option value="batch">Payment · 60 seconds</option>
+                        <option value="grants">
+                          Payroll or grant · fixed linear
+                        </option>
+                        <option value="recurring">
+                          Recurring payroll · cancelable
+                        </option>
+                      </select>
+                    </label>
+                  </>
+                )}
                 <label>
                   One wallet,amount per line · cUSDCMock per period
                   <textarea
@@ -298,7 +347,9 @@ export function Controls({
                 )}
                 <label>
                   Local start ·{" "}
-                  {draft.program === "recurring" ? "required" : "optional"}
+                  {repeat || draft.program === "recurring"
+                    ? "required"
+                    : "optional"}
                   <input
                     type="datetime-local"
                     value={date}
@@ -332,24 +383,55 @@ export function Controls({
                             plan.openings.length +
                             " openings totalling " +
                             money(String(plan.total)) +
-                            " cUSDCMock with team reviewers?",
+                            (repeat
+                              ? " cUSDCMock per run for " + runs + " requests?"
+                              : " cUSDCMock with team reviewers?"),
                         )
                       )
                         return;
-                      await call("propose", {
+                      await call(repeat ? "schedulePayroll" : "propose", {
+                        runs: Number(runs),
                         draft: plan.draft,
                         revision: policy.revision,
                       });
                       edit(initial);
                       when("");
-                      say("Requested approval.");
+                      say(
+                        repeat ? "Payroll scheduled." : "Requested approval.",
+                      );
+                      repeats(false);
                       await refresh();
                     })
                   }
                 >
-                  Request approval
+                  {repeat ? "Schedule payroll" : "Request approval"}
                 </button>
               </details>
+              {board.cycles.map((c) => (
+                <div key={c.id} className="tm-row">
+                  <div>
+                    <strong>
+                      Payroll every {c.days} days · {c.remaining} upcoming
+                    </strong>
+                    <p>
+                      {c.id} · {c.maker} · Next start{" "}
+                      {new Date(c.starts).toLocaleString()}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      if (
+                        confirm(
+                          "Stop future runs and cancel open requests for this schedule? Released payments are unaffected.",
+                        )
+                      )
+                        mutate("stopPayroll", { id: c.id }, "Payroll stopped.");
+                    }}
+                  >
+                    Stop schedule
+                  </button>
+                </div>
+              ))}
               <h3>Open requests · {board.rows.length}</h3>
               {board.rows.map((row) => (
                 <div key={row.id} className="tm-row">
@@ -358,6 +440,7 @@ export function Controls({
                       {row.maker === account ? "Your request" : row.maker}
                     </strong>
                     <p>
+                      {row.cycle && "Scheduled payroll · "}
                       {row.id} · {row.votes}/{policy.quorum} approvals · Expires{" "}
                       {new Date(row.expires).toLocaleString()}
                     </p>
