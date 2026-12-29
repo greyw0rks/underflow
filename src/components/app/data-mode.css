@@ -1,0 +1,61 @@
+.uf-mode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 20px 0;
+  font: 600 13px/1.4 var(--font-sans, system-ui);
+  color: #f6f7f9;
+}
+.uf-mode > div {
+  display: flex;
+  border: 1px solid #39424d;
+  padding: 3px;
+  background: #121822;
+  border-radius: 30px;
+}
+.uf-mode > div > * {
+  padding: 9px 15px;
+  border-radius: 30px;
+  white-space: nowrap;
+}
+.uf-mode [aria-current] {
+  background: #c1ff00;
+  color: #080d15;
+}
+.uf-mode > span {
+  font-weight: 450;
+  color: #bbc1cc;
+}
+.uf-mode > a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 9px 0;
+  color: #c1ff00;
+}
+.uf-mode a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.uf-mode a:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+.app-main-inner > .uf-mode {
+  margin-top: 0;
+}
+@media (max-width: 620px) {
+  .uf-mode {
+    gap: 6px 9px;
+    font-size: 12px;
+  }
+  .uf-mode > div > * {
+    padding: 9px;
+  }
+  .uf-mode > span {
+    order: 3;
+    width: 100%;
+  }
+}

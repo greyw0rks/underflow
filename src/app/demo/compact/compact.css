@@ -32,3 +32,10 @@
 .compact footer button{background:none;color:white;padding:8px;font-size:15px}
 @media(max-width:1000px){.compact header{flex-wrap:wrap}.compact nav{order:3;margin:auto}.compact .cpair{grid-template-columns:1fr}.compact .cw{max-width:38%}}
 @media(max-width:650px){.compact{font-size:16px;padding:18px 4%}.compact header,.compact .ct,.compact .access,.compact article{flex-direction:column;align-items:flex-start;gap:10px}.compact nav{width:100%}.compact nav button{font-size:12px;flex:1;padding:10px 2px}.compact h1,.compact h2{font-size:32px}.compact section{padding:18px}.compact strong{font-size:21px}.compact .ledger{padding:54px 3px 8px;font-size:12px}.compact .ledger>div:not(.notch){padding:12px 6px;font-size:11px}.compact .ledger span{overflow-wrap:anywhere}.compact .cw{max-width:29%}.compact small{font-size:11px}.compact article{padding-inline:18px}}
+.compact .tour-toggle,.compact .tour-step button,.compact .tour-step a{padding:10px 15px;font-size:14px;white-space:nowrap}
+.compact .tour-toggle,.compact .tour-step button:first-of-type:not(:last-child){background:#24303c;color:white}
+.compact .tour-step{display:flex;gap:12px;align-items:center;padding:18px 22px;background:#152019;border:1px solid #40542a;border-radius:18px}
+.compact .tour-step div{flex:1}
+.compact .tour-step small,.compact .tour-step a{color:var(--green)}
+.compact .tour-step p{font-size:16px;margin:6px 0 0;color:white}
+@media(max-width:700px){.compact .tour-step{flex-wrap:wrap;padding:15px}.compact .tour-step div{flex-basis:100%}}

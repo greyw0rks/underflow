@@ -1,4 +1,5 @@
 "use client";
+import {DataMode} from "@/components/app/DataMode";
 
 import {notice,WalletNotice,preference,disconnected} from "@/lib/wallet";
 import { useEffect, useState } from "react";
@@ -416,6 +417,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
       <WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>account?(disconnected(true),setRows([]),setAmount(""),setRecipient(""),setNewOwner(""),setHash(undefined),conceal(),setAccount(undefined),setMessage("Disconnected from this view.")):void run("Connect wallet")}>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>
     </header>
     <main className="testnet workspace">
+        <DataMode />
       <div className="lv-heading"><div><div className="lv-kicker"><i/> BSC TESTNET · {data?"BLOCK "+Number(data.block).toLocaleString("en-US"):"CHAIN 97"}</div>
         <h1>{detail?"Stream #"+routeId:title?title:payroll?"Payroll":vesting?"Vesting":mode}<span>.</span></h1></div>
         <div className="lv-actions"><button disabled={busy} onClick={reload}>Refresh</button>{!form&&<Link className="lv-primary" href="/app/streams/new">+ Create stream</Link>}</div>

@@ -1,4 +1,5 @@
 "use client";
+import {DataMode} from "@/components/app/DataMode";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -124,10 +125,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="app-topbar-right">
-          <Link prefetch={false} href="/app" title="Open live dashboard" className="app-network-chip">
-            <i className="dot dot-lime" />
-            Demo · Go live ↗
-          </Link>
           <button
             type="button"
             className={cn("app-icon-btn", privacyMode && "is-active")}
@@ -162,7 +159,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="wallet-trigger-copy">
                 <strong>{connected ? wallet.walletLabel : "Not connected"}</strong>
                 <small className="mono">
-                  {connected ? shortAddress(wallet.address) : "Connect wallet"}
+                  {connected ? shortAddress(wallet.address) : "Connect demo wallet"}
                 </small>
               </span>
               <ChevronDown size={14} />
@@ -281,10 +278,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       {!connected && (
         <div className="app-disconnected-banner" role="status">
           <LockKeyhole size={15} />
-          <span>Connect a wallet to refresh confidential balances and sign transactions.</span>
+          <span>Reconnect the simulated wallet to explore demo data.</span>
           <button type="button" className="btn btn-primary btn-sm" onClick={connectWallet}>
             <Wallet size={14} />
-            Connect wallet
+            Connect demo wallet
           </button>
         </div>
       )}
@@ -297,7 +294,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <main className={cn("app-main", pathname === "/app/demo/insights" && "app-main-insights")}>
-        <div key={role} className="app-main-inner">{connected && children}</div>
+        <div key={role} className="app-main-inner"><DataMode />{connected && children}</div>
       </main>
 
       <ToastRegion />

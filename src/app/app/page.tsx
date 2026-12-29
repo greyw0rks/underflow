@@ -1,4 +1,5 @@
 "use client";
+import {DataMode} from "@/components/app/DataMode";
 
 import {notice,WalletNotice,preference,disconnected} from "@/lib/wallet";
 import {nextEscrow,versionOf,escrowFor,localId} from "@/lib/deployments";
@@ -139,6 +140,7 @@ export default function OverviewPage(){
       <WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>{if(account){disconnected(true);conceal();setAccount(undefined);setMessage("");setHash(undefined)}else void action("connect")}} title={account?"Disconnect from this view":"Connect your test wallet"}><Wallet/>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>
     </header>
     <main id="overview">
+        <DataMode />
       <div className="lv-heading">
         <div><div className="lv-kicker"><i/>BSC TESTNET · CHAIN 97</div><h1>Stream overview<span>.</span></h1></div>
         <div className="lv-actions">

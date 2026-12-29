@@ -1,4 +1,5 @@
 "use client";
+import {DataMode} from "@/components/app/DataMode";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -300,6 +301,7 @@ export default function TeamPage() {
         </WalletChoice>
       </header>
       <main className="tm">
+        <DataMode />
         <div className="lv-row lv-heading">
           <div>
             <div className="lv-kicker">

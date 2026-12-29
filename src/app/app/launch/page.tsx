@@ -1,4 +1,5 @@
 "use client";
+import {DataMode} from "@/components/app/DataMode";
 import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import {formatUnits,getAddress,type Address,type Hex} from "viem";
@@ -132,6 +133,7 @@ export default function LaunchPage(){
    <WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>{if(account){disconnected(true);hide();connect(undefined);setAmount("");setStatus(undefined);setMessage("");setHash(undefined)}else void run("connect")}}><Wallet/>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>
   </header>
   <main className="launch-live">
+        <DataMode />
    <div className="lv-heading">
     <div><div className="lv-kicker"><i/>BSC Testnet · 97 / Distribution</div><h1>Launch<span>.</span></h1></div>
     <div className="lv-actions">

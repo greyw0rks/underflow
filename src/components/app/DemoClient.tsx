@@ -1,4 +1,5 @@
 "use client";
+import {DataMode} from "@/components/app/DataMode";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -56,6 +57,8 @@ const DEMO_PAYMENTS = [
 ];
 
 export function DemoClient() {
+  const [hidden, hide] = useState(false);
+  const [withdrawn, withdraw] = useState(false);
   const [scene, setScene] = useState(0);
   const [auditorState, setAuditorState] = useState<"denied" | "granted" | "revoked">("denied");
 
@@ -66,9 +69,9 @@ export function DemoClient() {
           <Link href="/" aria-label="UNDERFLOW home">
             <UnderflowLogo variant="light" size="sm" />
           </Link>
-          <span className="demo-header-label">Guided testnet experience</span>
+          <span className="demo-header-label">Guided simulation</span>
           <Link href="/app" className="btn btn-primary btn-sm">
-            Launch app
+            BSC testnet
             <ArrowUpRight size={15} />
           </Link>
         </div>
@@ -76,6 +79,7 @@ export function DemoClient() {
 
       <main className="demo-main">
         <div className="container">
+          <DataMode />
           <div className="demo-intro">
             <p className="eyebrow eyebrow-lime">Four perspectives · one financial agreement</p>
             <h1>
@@ -109,8 +113,7 @@ export function DemoClient() {
               <div className="demo-scene-note">
                 <LockKeyhole size={15} />
                 <p>
-                  Illustrative state mirrors the working application. The full demo uses real
-                  BSC testnet transactions and Goldsky records.
+                  This walkthrough uses sample payments. Switch to BSC testnet to inspect onchain receipts.
                 </p>
               </div>
             </aside>
@@ -160,7 +163,7 @@ export function DemoClient() {
                 <div className="demo-visual demo-employee-stage">
                   <div className="demo-finance-card">
                     <span className="micro-label">Available to withdraw</span>
-                    <strong>1,284.682941 <small>cUSDC</small></strong>
+                    <strong>{hidden ? "••••••" : withdrawn ? "1,034.682941" : "1,284.682941"} <small>cUSDC</small></strong>
                     <div className="demo-progress-line"><span style={{ width: "58%" }} /></div>
                     <div className="demo-finance-meta">
                       <span>3 active streams</span>
@@ -168,8 +171,8 @@ export function DemoClient() {
                     </div>
                   </div>
                   <div className="demo-action-row">
-                    <button type="button" className="btn btn-primary"><Wallet size={15} /> Withdraw earnings</button>
-                    <button type="button" className="btn btn-dark-outline"><EyeOff size={15} /> Hide values</button>
+                    <button type="button" disabled={withdrawn || hidden} onClick={() => withdraw(true)} className="btn btn-primary"><Wallet size={15} /> {withdrawn ? "250 withdrawn in demo" : "Simulate withdrawal of 250"}</button>
+                    <button type="button" onClick={() => hide(!hidden)} className="btn btn-dark-outline"><EyeOff size={15} /> {hidden ? "Show balance" : "Hide balance"}</button>
                   </div>
                   <p className="demo-question-line">
                     Same transaction. Different visibility.
@@ -301,7 +304,7 @@ export function DemoClient() {
                   </button>
                 ) : (
                   <Link href="/app/demo/insights" className="btn btn-primary btn-sm">
-                    Open live Insights
+                    Open demo Insights
                     <ArrowRight size={15} />
                   </Link>
                 )}
@@ -315,7 +318,7 @@ export function DemoClient() {
               <h3>Try it on BNB Smart Chain testnet.</h3>
             </div>
             <div className="demo-bottom-actions">
-              <Link href="/app/demo/streams/new" className="btn btn-primary">
+              <Link href="/app/streams/new" className="btn btn-primary">
                 Create a stream
                 <ArrowUpRight size={16} />
               </Link>
