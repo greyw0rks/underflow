@@ -22,6 +22,7 @@ import {useRef} from "react";
 import {useParams} from "next/navigation";
 import {timing,entitlement,type Snapshot} from "@/lib/live";
 import {StatusBadge} from "@/components/app/primitives";
+import {PaymentGate} from "./PaymentGate";
 import {WalletCheck} from "./WalletCheck";
 import Programs from "./Programs";
 import type {Program} from "../../../sdk/schedules";
@@ -70,6 +71,7 @@ type Action = "Check opening" | "Retry refund" | "Revoke V2 operator" | "Reveal 
   "Withdraw earned" | "Pause" | "Resume" | "Cancel stream" | "Transfer NFT" | "Check index";
 export default function Workspace({mode,vesting=false,payroll=false,program}:{mode:string;program?:Program;vesting?:boolean;payroll?:boolean}){
   const title=program==="grants"?"Grants":program==="recurring"?"Recurring payroll":program==="batch"?"Batch payments":undefined;
+  const [wrongNetwork,wrong]=useState(false);
   const [account,setAccount]=useState<Address>();
   const [message,setMessage]=useState("Connect a wallet to check the network.");
   const [settlement,setSettlement]=useState(false);
@@ -218,7 +220,10 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
     if(all && selected && /^\d+$/.test(selected)) setId(selected);
     const provider=injected();
     if(provider)void Promise.all([provider.request({method:"eth_accounts"}),provider.request({method:"eth_chainId"})]).then(([accounts,chain])=>{
-      if(!disconnected()&&accounts.length && Number(chain)===97){setAccount(accounts[0]);setMessage("Connected to BNB Smart Chain testnet.")}
+      if(!disconnected()&&accounts.length){
+        if(Number(chain)===97){wrong(false);setAccount(accounts[0]);setMessage("Connected to BNB Smart Chain testnet.")}
+        else {wrong(true);setMessage("Switch to BSC testnet to continue.")}
+      }
     }).catch(()=>{});
     const reset=()=>{setRows([]);setAccount(undefined);setAmount("");setRecipient("");conceal();window.location.reload()};
     provider?.on("disconnect",reset);
@@ -238,7 +243,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
     try{
       const s=await session();
       const {client,wallet,account:user}=s;
-      disconnected(false);setAccount(user);
+      disconnected(false);wrong(false);setAccount(user);
       if(action==="Connect wallet"){setMessage("Connected to BNB Smart Chain testnet.");return}
       const blockTime=(await client.getBlock()).timestamp;
       if(action==="Delegate for one hour"||action==="Revoke delegation"){
@@ -465,7 +470,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
   return <div className="app-root lv">
     <div className="app-backdrop-grid"/>
     <header className="lv-top"><Link href="/"><UnderflowLogo variant="dark" size="sm"/></Link><LiveNav/>
-      <WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>account?(disconnected(true),setRows([]),setAmount(""),setRecipient(""),setNewOwner(""),setHash(undefined),conceal(),setAccount(undefined),setMessage("Disconnected from this view.")):void run("Connect wallet")}>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>
+      {wrongNetwork&&!account?<button disabled={busy} onClick={()=>void run("Connect wallet")}>Switch network</button>:<WalletChoice connected={!!account} busy={busy}><button disabled={busy} onClick={()=>account?(disconnected(true),setRows([]),setAmount(""),setRecipient(""),setNewOwner(""),setHash(undefined),conceal(),setAccount(undefined),setMessage("Disconnected from this view.")):void run("Connect wallet")}>{account?shortAddress(account):"Connect wallet"}</button></WalletChoice>}
     </header>
     <main className="testnet workspace">
         <DataMode />
@@ -474,7 +479,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
         <div className="lv-actions"><button disabled={busy} onClick={reload}>Refresh</button>{!form&&<Link className="lv-primary" href="/app/streams/new">+ Create stream</Link>}</div>
       </div>
       {problem&&<div className="lv-notice" role="alert">{problem}</div>}
-      <div role="status" className="lv-notice">
+      <div role="status" className="lv-notice" hidden={form&&!account&&["Connect a wallet to check the network.","Switch to BSC testnet to continue.","Disconnected from this view."].includes(message)}>
         <div className="lv-row"><span>{message}</span>{secret&&<button className="btn" onClick={conceal}>Hide values</button>}</div>
         {secret&&<strong className="lv-match">{secret}</strong>}
         {hash&&<div><a href={"https://testnet.bscscan.com/tx/"+hash} target="_blank" rel="noreferrer">View receipt ↗</a> {settlement&&button("Check index")}</div>}
@@ -494,7 +499,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
           {!directoryRows.length&&<p>{problem?"Data unavailable.":!data?"Reading BSC…":activity&&data.settlements===null?"Index unavailable.":!account&&["Incoming","Outgoing"].includes(scope)?"Connect a wallet to use this filter.":"No matches on this page."}</p>}
           {(page>0||hasNext)&&<div className="lv-actions"><button disabled={!page||busy} onClick={()=>{conceal();setPage(page-1)}}>Newer</button>Page {page+1}<button disabled={!hasNext||busy} onClick={()=>{conceal();setPage(page+1)}}>Older</button></div>}
         </section></>}
-      {(mode==="Assets"||mode==="Settings"||form)&&<section className="lv-panel"><h2>Wallet balances</h2>
+      {(mode==="Assets"||mode==="Settings"||(form&&account))&&<section className="lv-panel"><h2>Wallet balances</h2>
         <p>{account?info||"Reading wallet…":"Connect your test wallet to view balances and operator status."}</p>
         {button("Reveal balance",true)} {mode!=="Assets"&&<Link href="/app/assets">Manage tokens ↗</Link>}
       </section>}
@@ -505,6 +510,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
       </section>}
       {(mode==="Assets"||all)&&<Unwrap account={account} key={account||"offline"} reload={reload}/>}
       {insights&&(account?<Audit account={account} timeout={timeout} key={account}/>:<section className="lv-panel"><h2>Auditor access</h2><p>Connect a finance or auditor wallet to manage and read scoped Next and V2 settlement reports.</p></section>)}
+      {mode==="Settings"&&<section className="lv-panel"><details><summary>Wallet diagnostics</summary><WalletCheck connected={!!account}/></details></section>}
       {(mode==="Settings"||all)&&<><section className="lv-panel"><h2>Privacy and permissions</h2>
         <label>Hide decrypted amounts on this device after <select value={timeout} onChange={e=>{setTimeoutSeconds(Number(e.target.value));preference("liveTimeout",e.target.value)}}><option value={60}>1 minute</option><option value={300}>5 minutes</option></select></label>
         <p>Hiding amounts clears the display. A signed decryption permit lasts one day.</p>
@@ -520,10 +526,10 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
         <div className="lv-track"><div style={{width:status.percent+"%"}}/></div><p>{status.elapsed} / {current.duration} seconds · Effective start {new Date(current.start*1000).toLocaleString()}</p>
         <p>{current.stopped?"Cancelled "+new Date(current.stopped*1000).toLocaleString():current.paused?"Paused · "+(current.duration-status.elapsed)+" active seconds left":"End "+new Date((current.start+current.duration)*1000).toLocaleString()}</p>
         <a href={"https://testnet.bscscan.com/nft/"+escrowFor(BigInt(current.id))+"/"+localId(BigInt(current.id))} target="_blank" rel="noreferrer">View stream NFT ↗</a></div></div>}
-      {mode==="Create stream"&&<div className="lv-actions">{["Single stream","Payroll","Vesting","Grants","Recurring payroll","Batch payments"].map((label,i)=><Link key={label} className={(title?label===title:i===(payroll?1:vesting?2:0))?"lv-primary":""} onClick={e=>{if(busy||(rows.length||program)&&!confirm("Leave this queue? Unsaved edits will be lost."))e.preventDefault()}} href={"/app/streams/new"+["","?preset=payroll","?preset=vesting","?preset=grants","?preset=recurring","?preset=batch"][i]}>{label}</Link>)}</div>}
+      {mode==="Create stream"&&<div className="lv-actions">{["Single stream","Payroll","Vesting","Grants","Recurring payroll","Batch payments"].map((label,i)=><Link key={label} className={(title?label===title:i===(payroll?1:vesting?2:0))?"lv-primary":""} onClick={e=>{if(busy||(rows.length||program&&account)&&!confirm("Leave this queue? Unsaved edits will be lost."))e.preventDefault()}} href={"/app/streams/new"+["","?preset=payroll","?preset=vesting","?preset=grants","?preset=recurring","?preset=batch"][i]}>{label}</Link>)}</div>}
       {(form||detail)&&<fieldset id="create" disabled={busy}>
         <div className="test-grid">{form&&<article>
-          {program&&<WalletCheck connected={!!account}/>}
+          {!account?<PaymentGate wrong={wrongNetwork} busy={busy} connect={()=>void run("Connect wallet")}/>:<>
           {vesting&&<button className="btn" onClick={()=>{if(!advanced||confirm("Leave the cliff plan? Save a draft first."))expand(!advanced)}}>{advanced?"Use linear vesting":"Add vesting cliff"}</button>}
           {program||advanced?(account?<Programs key={account} account={account} program={program??"grants"} cliff={advanced} lock={setBusy} controls={<>{button("Authorize escrow")}{button("Revoke operator")}</>}/>:<p>Connect a BSC testnet wallet to prepare {advanced?"cliff vesting":title?.toLowerCase()}.</p>):<>
           <h2>{payroll?"Build a pay run":vesting?"Fund a vesting allocation":"Fund a stream · Next"}</h2>
@@ -550,6 +556,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
           {button("Authorize escrow")}{button("Create stream",true,payroll&&(uncertain||!next||!!next.hash||!!draftAmount||!!draftRecipient))}
           {payroll&&next?.hash&&button("Check opening")}{payroll&&button("Revoke operator")}
           <p>Authorize for ten minutes, then sign a balance check and creation. Funding can still change. Check the actual funded amount after confirmation.</p></fieldset></>}
+          </>}
         </article>}
         {(all||current)&&<article id="manage">
           <h2>Manage entitlement</h2>

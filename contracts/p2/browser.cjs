@@ -344,7 +344,8 @@ const assert = require("node:assert/strict");
         ),
       );
     });
-    await p.reload();
+    await p.goto(process.env.TEAM_ORIGIN + "/app/settings");
+    await p.getByText("Wallet diagnostics").click();
     await p.getByLabel("Wallet to check").selectOption("test.ext");
     await button("Check wallet").click();
     await p.getByText(/Atomic batching reported for BSC testnet/).waitFor();

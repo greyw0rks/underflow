@@ -157,3 +157,12 @@
 .uf-draft summary{cursor:pointer;font-weight:650}
 .uf-draft fieldset{min-width:0;padding:0;border:0}
 .uf-draft input{max-width:100%;min-width:0}
+
+.payment-gate {position:relative;isolation:isolate}
+.payment-gate > fieldset {filter:blur(5px);opacity:.55;pointer-events:none;user-select:none}
+.payment-overlay {position:absolute;inset:0;display:grid;place-items:center;text-align:center}
+.payment-overlay > div {max-width:100%;padding:22px;background:#fff;border:1px solid #dde1e6;border-radius:22px;box-shadow:0 12px 40px #08111b1a}
+.payment-overlay > div > svg {margin:0 auto 10px}
+.payment-overlay > div > button {display:inline-flex;align-items:center;gap:9px;background:var(--accent);border-radius:32px;padding:12px 20px;font-size:15px;font-weight:650}
+.payment-overlay button svg {width:18px;height:18px}
+.payment-overlay > div > p {margin:7px 0 16px;font-size:14px}
