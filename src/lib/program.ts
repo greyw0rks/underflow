@@ -41,6 +41,7 @@ export async function submit(
   account: Address,
   rows: Opening[],
   active: () => boolean,
+  release?: () => Promise<void>,
 ) {
   const s = await session(),
     { client, wallet, account: user } = s;
@@ -157,6 +158,16 @@ export async function submit(
       !document.hidden,
     "Wallet or view changed.",
   );
+  if (release) {
+    await release();
+    check(
+      active() &&
+        !document.hidden &&
+        (await wallet.getAddresses())[0] === user &&
+        (await client.getChainId()) === 97,
+      "Authorization consumed. Wallet or view changed. Reconcile before retrying.",
+    );
+  }
   if (calls.length === 1)
     return {
       kind: "single",
@@ -229,4 +240,34 @@ export async function reconcileProgram(
       return { hash, id: String(publicId(args.id, nextEscrow)) };
     }),
   );
+}
+
+export async function teamOperator(account: Address, enable: boolean) {
+  const { wallet, client, account: user } = await session();
+  check(
+    user === account &&
+      (await client.readContract({
+        address: nextEscrow,
+        abi,
+        functionName: "asset",
+      })) === token,
+    "Check the wallet and escrow.",
+  );
+  const block = await client.getBlock();
+  if (
+    !confirm(
+      enable
+        ? "Allow the Next escrow to transfer confidential tokens for ten minutes? The operator permission has no amount limit."
+        : "Revoke the Next escrow operator?",
+    )
+  )
+    throw new WalletNotice("Cancelled.");
+  const hash = await wallet.writeContract({
+    account: user,
+    address: token,
+    abi: parseAbi(["function setOperator(address,uint48)"]),
+    functionName: "setOperator",
+    args: [nextEscrow, enable ? Number(block.timestamp) + 600 : 0],
+  });
+  return hash;
 }

@@ -1,5 +1,6 @@
 "use client";
-import {DataMode} from "@/components/app/DataMode";
+import { Controls } from "./Controls";
+import { DataMode } from "@/components/app/DataMode";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -421,15 +422,16 @@ export default function TeamPage() {
                     </p>
                     <div className="tm-actions">
                       <Link href="/app/streams/new?preset=payroll">
-                        Start payroll ↗
+                        Personal payroll ↗
                       </Link>
                       <Link href="/app/streams/new?preset=vesting">
-                        Plan vesting ↗
+                        Personal vesting ↗
                       </Link>
                     </div>
                     <div className="tm-actions tm-tabs">
                       {[
                         "Members",
+                        ...(team.role !== "viewer" ? ["Approvals"] : []),
                         "Streams",
                         "Contacts",
                         "Notifications",
@@ -451,6 +453,17 @@ export default function TeamPage() {
                         </button>
                       ))}
                     </div>
+                    {panel === "Approvals" &&
+                      account &&
+                      team.role !== "viewer" && (
+                        <Controls
+                          key={team.id + account + team.role}
+                          account={account}
+                          org={team.id}
+                          role={team.role}
+                          post={post}
+                        />
+                      )}
                     {panel === "Members" && (
                       <>
                         {admin && (

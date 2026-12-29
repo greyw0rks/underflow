@@ -1,3 +1,4 @@
+import { controls, Problem } from "@/lib/teamControls";
 import { randomBytes, createHash } from "node:crypto";
 import { mailReady, sendMail, notifyTeam } from "@/lib/teamMail";
 import { after, NextRequest, NextResponse } from "next/server";
@@ -32,14 +33,6 @@ const rpc = createPublicClient({
 });
 let pool: Pool | undefined;
 type Body = Record<string, unknown>;
-class Problem extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 function requireThat(
   ok: unknown,
   status = 400,
@@ -168,6 +161,22 @@ async function team(c: PoolClient, actor: string, b: Body) {
   requireThat(member, 403, deny);
   const owner = member.role === "owner",
     admin = owner || member.role === "admin";
+  if (
+    typeof action === "string" &&
+    [
+      "policy",
+      "approvals",
+      "review",
+      "propose",
+      "approve",
+      "reject",
+      "cancelPlan",
+      "release",
+      "audit",
+      "exportAudit",
+    ].includes(action)
+  )
+    return controls(c, actor, organization.id, member.role, b);
   const contacts = () =>
     query(
       "SELECT wallet,label FROM underflow_team.contacts WHERE org=$1 ORDER BY lower(label)",

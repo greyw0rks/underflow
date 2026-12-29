@@ -101,7 +101,28 @@ test("atomic opening preparation, single option, balance, receipt order and term
     decryptValue: async () => ({ value: funds }),
     encryptValue: async () => ({ encryptedValue: hash, inputProof: "0xff" }),
   };
-  const submission = await submit(user, openings, () => true);
+  await assert.rejects(
+    submit(
+      user,
+      openings,
+      () => true,
+      async () => {
+        throw Error("Limit reached");
+      },
+    ),
+    /Limit reached/,
+  );
+  assert.equal(sent.length, 0);
+  let releases = 0;
+  const submission = await submit(
+    user,
+    openings,
+    () => true,
+    async () => {
+      releases++;
+    },
+  );
+  assert.equal(releases, 1);
   assert.equal(sent[0].forceAtomic, true);
   assert.equal(sent[0].experimental_fallback, false);
   assert.deepEqual(

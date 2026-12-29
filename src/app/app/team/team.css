@@ -207,3 +207,47 @@
     flex-basis: 100%;
   }
 }
+.tm .govern {
+  margin-top: 24px;
+  overflow-wrap: anywhere;
+}
+.tm .govern :is(details, .allocation) {
+  background: #e7edf1;
+  border-radius: 16px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.tm .govern summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.tm .govern label {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+  font-size: 14px;
+}
+.tm .govern textarea {
+  background: white;
+  border: 1px solid #abbac6;
+  padding: 12px;
+  border-radius: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.tm .govern button {
+  margin: 4px 6px 4px 0;
+}
+.tm .govern h3 {
+  margin: 22px 0 10px;
+  font-weight: 700;
+  font-size: 18px;
+}
+.tm .govern [role="status"]:not(:empty) {
+  position: sticky;
+  bottom: 12px;
+  color: white;
+  background: #152230;
+  border-radius: 14px;
+  padding: 14px;
+}

@@ -56,9 +56,36 @@ const assert = require("node:assert/strict");
     await p.getByLabel("Contact wallet").fill(contact);
     await button("Save contact").click();
     await button("Remove contact").waitFor();
+    await button("Approvals").click();
+    await button("Load requests and limits").click();
+    await p.getByLabel("Per plan · cUSDCMock").fill("10");
+    await p.getByLabel("Daily · cUSDCMock").fill("25");
+    p.once("dialog", (d) => d.accept());
+    await button("Save policy").click();
+    await p.getByText("New payment request").click();
+    await p.getByLabel(/One wallet,amount/).fill(contact + ",1.345678");
+    p.once("dialog", (d) => d.accept());
+    await button("Request approval").click();
+    await button("Review plan").click();
+    await p.getByText(/1.345678 cUSDCMock/).waitFor();
+    assert.equal(await button("Approve plan").count(), 0);
+    assert(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    const download = p.waitForEvent("download");
+    await button("Export audit JSON").click();
+    const file = await download;
+    const data = JSON.parse(
+      require("node:fs").readFileSync(await file.path(), "utf8"),
+    );
+    assert(data.rows.some((r) => r.action === "review"));
+    assert(!JSON.stringify(data).includes("1.345678"));
+    console.log("PASS mobile spending policy, proposal, protected JSON export");
     await button("Notifications").click();
     await p.getByText("No notifications yet.").waitFor();
-    await p.getByRole("link", { name: /Start payroll/ }).click();
+    await p.getByRole("link", { name: /Personal payroll/ }).click();
     await p.getByText("Use a team contact").click();
     await p.getByLabel("Team directory").selectOption({ label: "Studio" });
     await p.getByLabel("Choose contact").selectOption(contact);
@@ -235,14 +262,15 @@ const assert = require("node:assert/strict");
       await button("Check wallet").click();
       await p.getByText(message).waitFor();
       const calls = await p.evaluate(() => window.metaRequests);
-      assert.deepEqual(calls.map((req) => req.method), [
-        "eth_accounts",
-        "wallet_getCapabilities",
-        "eth_chainId",
-      ]);
+      assert.deepEqual(
+        calls.map((req) => req.method),
+        ["eth_accounts", "wallet_getCapabilities", "eth_chainId"],
+      );
       assert.deepEqual(calls[1].params, ["0x" + "11".repeat(20), ["0x61"]]);
     }
-    console.log("PASS simulated MetaMask selection and read-only chain 97 checks");
+    console.log(
+      "PASS simulated MetaMask selection and read-only chain 97 checks",
+    );
     await p.getByLabel("Wallet to check").selectOption("");
     await button("Check wallet").click();
     await p.getByText(/does not report atomic batching/).waitFor();

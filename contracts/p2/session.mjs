@@ -18,8 +18,8 @@ function user() {
     });
     const data = await res.json();
     assert.equal(
-      res.status,
-      status,
+      Array.isArray(status) ? status.includes(res.status) : res.status,
+      Array.isArray(status) ? true : status,
       action +
         " expected " +
         status +
@@ -158,6 +158,90 @@ assert.equal((await op(v, "read")).notifications[0].unread, true);
 console.log(
   "PASS contacts, editor rights, private read cursors and notifications",
 );
+// Exercise the public team API with separate signed sessions.
+{
+  const policy = { limit: "8.5", daily: "10", quorum: 2 };
+  const draft = {
+    csv: x.wallet + ",6.123456",
+    program: "batch",
+    start: 0,
+    days: 1,
+    periods: 1,
+  };
+  const propose = (user = e, revision = 1) =>
+    op(user, "propose", { draft, revision });
+  await op(v, "approvals", {}, 403);
+  await op(e, "exportAudit", {}, 403);
+  await op(x, "audit", {}, 403);
+  await op(a, "policy", policy, 403);
+  await op(o, "policy", { ...policy, daily: "1" }, 400);
+  await op(o, "policy", policy);
+  await op(
+    e,
+    "propose",
+    { draft: { ...draft, csv: x.wallet + ",8.500001" }, revision: 1 },
+    409,
+  );
+  await op(
+    e,
+    "propose",
+    { draft: { ...draft, csv: x.wallet + ",1.0000001" }, revision: 1 },
+    400,
+  );
+  const own = await propose(o);
+  await op(o, "approve", own, 403);
+  await op(e, "review", own, 403);
+  await op(o, "cancelPlan", own);
+  const one = await propose(),
+    two = await propose();
+  const detail = async (row) => ({
+    id: row.id,
+    fingerprint: (await op(a, "review", row)).fingerprint,
+  });
+  const first = await detail(one),
+    second = await detail(two);
+  await op(v, "review", first, 403);
+  await op(e, "approve", first, 403);
+  await op(a, "approve", { ...first, fingerprint: "changed" }, 409);
+  await op(o, "approve", first);
+  await op(o, "approve", first, 409);
+  await op(e, "release", first, 409);
+  await op(a, "approve", first);
+  await op(a, "release", first, 403);
+  await op(e, "release", { ...first, fingerprint: "changed" }, 409);
+  await op(o, "approve", second);
+  await op(a, "approve", second);
+  const results = await Promise.all(
+    [first, second].map((row) => op(e, "release", row, [200, 409])),
+  );
+  assert.equal(results.filter((r) => r.ok).length, 1);
+  assert.equal((await op(a, "approvals")).spent, "6123456");
+  for (const row of [first, second]) await op(e, "release", row, 409);
+  const stale = await propose();
+  await op(o, "policy", { ...policy, quorum: 1 });
+  await op(a, "review", stale, 409);
+  const denied = await propose(e, 2);
+  await op(a, "reject", denied);
+  await op(e, "release", denied, 409);
+  const removed = await detail(await propose(e, 2));
+  await op(a, "approve", removed);
+  await op(o, "role", { target: a.wallet, role: "viewer" });
+  await op(a, "exportAudit", {}, 403);
+  await op(o, "role", { target: a.wallet, role: "admin" });
+  await op(e, "release", removed, 409);
+  const exportRows = await op(a, "exportAudit");
+  assert(!JSON.stringify(exportRows).includes("6.123456"));
+  assert(!JSON.stringify(exportRows).includes("6123456"));
+  assert.equal(exportRows.rows.filter((r) => r.action === "release").length, 1);
+  assert.equal((await op(o, "audit")).rows[0].action, "exportAudit");
+  const more = await op(o, "audit", { before: exportRows.rows[0].seq });
+  assert(
+    more.rows.every((r) => BigInt(r.seq) < BigInt(exportRows.rows[0].seq)),
+  );
+  console.log(
+    "PASS independent approvals, daily race, release replay, policy and role invalidation, redacted audit access",
+  );
+}
 await op(v, "link", { stream: "1" }, 403);
 if (process.env.BSC_TESTNET_RPC_URL === "http://127.0.0.1:3090") {
   const { createServer } = await import("node:http");
