@@ -11,6 +11,7 @@ import {
   preference,
 } from "@/lib/wallet";
 import "./wallet-choice.css";
+import { chooseWallet, selectedWallet } from "@/lib/providers";
 const links = [
   "Overview",
   "Streams",
@@ -90,6 +91,8 @@ export function WalletChoice({
   children: ReactElement<{ onClick: () => void }>;
 }) {
   const heading = useId();
+  const [chosen, setChosen] = useState("");
+  useEffect(() => setChosen(selectedWallet() || ""), []);
   const dialog = useRef<HTMLDialogElement>(null);
   const controller = useRef<AbortController | undefined>(undefined);
   const [qr, show] = useState<{ uri: string; src: string }>(),
@@ -155,8 +158,18 @@ export function WalletChoice({
                 children.props.onClick();
               }}
             >
-              Browser wallet
+              {chosen || "Browser wallet"}
             </button>
+            {chosen && (
+              <button
+                onClick={() => {
+                  chooseWallet("");
+                  location.reload();
+                }}
+              >
+                Reset wallet selection
+              </button>
+            )}
             <button
               disabled={!process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID}
               onClick={connect}

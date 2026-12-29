@@ -1,3 +1,4 @@
+import {browserWallet} from "./providers";
 import {createPublicClient,createWalletClient,http,custom,type EIP1193Provider} from "viem";
 import {bscTestnet,sepolia} from "viem/chains";
 export function isRemote(){return preference("underflow:connector")==="wc"}
@@ -22,7 +23,7 @@ const remoteProvider={
 } as unknown as EIP1193Provider;
 export function injected() {
   if(isRemote())return remoteProvider;
-  return (window as Window & { ethereum?: EIP1193Provider }).ethereum;
+  return browserWallet();
 }
 export async function session() {
   const provider = injected();

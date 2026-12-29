@@ -1,3 +1,4 @@
+import { atomicSupport, explanations } from "./atomicSupport";
 import {
   encodeFunctionData,
   getAddress,
@@ -52,13 +53,13 @@ export async function submit(
     "Reconnect the sending wallet.",
   );
   if (rows.length > 1) {
-    const cap = await wallet
-      .getCapabilities({ account: user, chainId: 97 })
-      .catch(() => undefined);
-    check(
-      cap?.atomic?.status === "supported",
-      "This wallet does not report atomic batching on chain 97. Use one opening at a time.",
+    const { state } = await atomicSupport(user, (params) =>
+      wallet.request(
+        { method: "wallet_getCapabilities", params },
+        { retryCount: 0 },
+      ),
     );
+    check(state === "supported", explanations[state]);
   }
   check(
     (await client.readContract({ ...base, functionName: "asset" })) === token,

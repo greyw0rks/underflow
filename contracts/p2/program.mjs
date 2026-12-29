@@ -19,6 +19,7 @@ const hooks = registerHooks({
           shortCircuit: true,
           url: "data:text/javascript," + encodeURIComponent(stub),
         };
+      if (id === "./atomicSupport") return next("./atomicSupport.ts", context);
       if (id === "./deployments") return next("./deployments.ts", context);
     }
     return next(id, context);
@@ -56,7 +57,10 @@ test("atomic opening preparation, single option, balance, receipt order and term
   globalThis.fixture = {
     account: user,
     wallet: {
-      getCapabilities: async () => ({ atomic: { status: "supported" } }),
+      request: async ({ method }) => {
+        assert.equal(method, "wallet_getCapabilities");
+        return { "0x61": { atomic: { status: "supported" } } };
+      },
       getAddresses: async () => [user],
       sendCalls: async (x) => {
         sent.push(x);
@@ -137,4 +141,44 @@ test("atomic opening preparation, single option, balance, receipt order and term
     "single",
   );
   assert.equal(sent.length, 2);
+});
+
+import {
+  atomicSupport,
+  atomicState,
+  deadline,
+} from "../../src/lib/atomicSupport.ts";
+test("batch capability uses chain 97 first and never assumes an upgrade", async () => {
+  const global = { "0x0": { atomic: { status: "supported" } } };
+  assert.equal(atomicState(global), "supported");
+  for (const status of ["unsupported", "ready", "supported"]) {
+    assert.equal(
+      atomicState({ ...global, "0x61": { atomic: { status } } }),
+      status,
+    );
+  }
+  assert.equal(atomicState({ "0x38": global["0x0"] }), "unknown");
+  assert.equal(atomicState({ "0x61": { atomic: true } }), "unknown");
+  const address = "0x" + "11".repeat(20);
+  const requests = [];
+  const result = await atomicSupport(address, async (params) => {
+    requests.push(params);
+    if (params.length === 2) throw { code: -32602 };
+    return global;
+  });
+  assert.equal(result.state, "supported");
+  assert.deepEqual(requests, [[address, ["0x61"]], [address]]);
+  for (const code of [4001, 4100, -32603, -32601]) {
+    let count = 0;
+    const outcome = await atomicSupport(address, async () => {
+      count++;
+      throw { code };
+    });
+    assert.equal(count, 1);
+    assert.equal(outcome.state, code > 0 ? "unauthorized" : "unavailable");
+  }
+  await assert.rejects(
+    deadline(new Promise(() => {}), 10),
+    (e) => e.code === "timeout",
+  );
 });

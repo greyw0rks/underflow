@@ -18,6 +18,7 @@ import {useRef} from "react";
 import {useParams} from "next/navigation";
 import {timing,entitlement,type Snapshot} from "@/lib/live";
 import {StatusBadge} from "@/components/app/primitives";
+import {WalletCheck} from "./WalletCheck";
 import Programs from "./Programs";
 import type {Program} from "../../../sdk/schedules";
 import {Contacts,Queue,Timeline,type Entry} from "./FundingPlan";
@@ -469,6 +470,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
       {mode==="Create stream"&&<div className="lv-actions">{["Single stream","Payroll","Vesting","Grants","Recurring payroll","Batch payments"].map((label,i)=><Link key={label} className={(title?label===title:i===(payroll?1:vesting?2:0))?"lv-primary":""} onClick={e=>{if(busy||(rows.length||program)&&!confirm("Leave this queue? Only submitted transactions survive."))e.preventDefault()}} href={"/app/streams/new"+["","?preset=payroll","?preset=vesting","?preset=grants","?preset=recurring","?preset=batch"][i]}>{label}</Link>)}</div>}
       {(form||detail)&&<fieldset id="create" disabled={busy}>
         <div className="test-grid">{form&&<article>
+          {program&&<WalletCheck connected={!!account}/>}
           {program?(account?<Programs key={account} account={account} program={program} lock={setBusy} controls={<>{button("Authorize escrow")}{button("Revoke operator")}</>}/>:<p>Connect a BSC testnet wallet to prepare {title?.toLowerCase()}.</p>):<>
           <h2>{payroll?"Build a pay run":vesting?"Fund a vesting allocation":"Fund a stream · Next"}</h2>
           {vesting&&<p>Fixed cUSDCMock terms. The full funded balance vests linearly. No pause, cancellation or transfer. Verify the deposit after confirmation.</p>}

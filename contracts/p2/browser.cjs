@@ -110,13 +110,11 @@ const assert = require("node:assert/strict");
       if (preset === "recurring")
         await p.getByLabel(/Local start/).fill("2040-02-01T12:00");
       if (preset === "batch")
-        await p
-          .locator("input[type=file]")
-          .setInputFiles({
-            name: "run.csv",
-            mimeType: "text/csv",
-            buffer: Buffer.from(csv),
-          });
+        await p.locator("input[type=file]").setInputFiles({
+          name: "run.csv",
+          mimeType: "text/csv",
+          buffer: Buffer.from(csv),
+        });
       await button("Review schedule").click();
       await button("Review allocations").click();
       await p
@@ -142,7 +140,43 @@ const assert = require("node:assert/strict");
       p.once("dialog", (d) => d.accept());
       await button("Discard plan").click();
     }
+    await p.addInitScript(() => {
+      const provider = {
+        request: async ({ method, params }) => {
+          if (method === "eth_accounts") return ["0x" + "11".repeat(20)];
+          if (method === "eth_chainId") return "0x61";
+          if (method === "wallet_getCapabilities") {
+            if (params.length === 2) throw { code: -32602 };
+            return { "0x0": { atomic: { status: "supported" } } };
+          }
+          throw Error(method);
+        },
+        on() {},
+        removeListener() {},
+      };
+      window.addEventListener("eip6963:requestProvider", () =>
+        window.dispatchEvent(
+          new CustomEvent("eip6963:announceProvider", {
+            detail: {
+              provider,
+              info: { name: "Test extension", rdns: "test.ext" },
+            },
+          }),
+        ),
+      );
+    });
+    await p.reload();
+    await p.getByLabel("Wallet to check").selectOption("test.ext");
+    await button("Check wallet").click();
+    await p.getByText(/Atomic batching reported for BSC testnet/).waitFor();
+    await p.getByLabel("Wallet to check").selectOption("");
+    await button("Check wallet").click();
+    await p.getByText(/does not report atomic batching/).waitFor();
     assert.equal(writes, 0);
+    console.log(
+      "PASS EIP-6963 wallet selection, legacy parameter retry and provider isolation",
+    );
+
     console.log(
       "PASS grants, recurring and batch previews, unsupported wallet guard",
     );
