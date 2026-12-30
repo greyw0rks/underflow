@@ -22,8 +22,19 @@ import { escrowFor, localId } from "@/lib/deployments";
 import { liveAbi } from "@/lib/live";
 
 export const runtime = "nodejs";
-const origin = process.env.TEAM_ORIGIN || "https://underflow-g9jg.onrender.com";
-const secure = origin.startsWith("https://");
+const renderOrigin = "https://underflow-g9jg.onrender.com";
+const customOrigin = "https://underflow.questn.uno";
+const configured = process.env.TEAM_ORIGIN || renderOrigin;
+const productionOrigins = [renderOrigin, customOrigin];
+const loopback = /^http:\/\/(127\.0\.0\.1|localhost):[0-9]{1,5}$/.test(
+  configured,
+);
+const allowedOrigins = loopback
+  ? [configured]
+  : productionOrigins.includes(configured)
+    ? productionOrigins
+    : [];
+const secure = !loopback;
 const sessionName = (secure ? "__Host-" : "") + "uf-session";
 const challengeName = (secure ? "__Host-" : "") + "uf-challenge";
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -479,8 +490,10 @@ async function team(c: PoolClient, actor: string, b: Body) {
 
 export async function POST(request: NextRequest) {
   try {
+    const origin = request.headers.get("origin");
     requireThat(
-      request.headers.get("origin") === origin &&
+      origin &&
+        allowedOrigins.includes(origin) &&
         request.headers.get("host") === new URL(origin).host,
       403,
       "Origin mismatch.",
@@ -507,8 +520,22 @@ export async function POST(request: NextRequest) {
       idleTimeoutMillis: 20000,
     });
     const db = pool;
-    const token = digest(request.cookies.get(sessionName)?.value || "");
-    const challenge = digest(request.cookies.get(challengeName)?.value || "");
+    // Preserve existing Render sessions. Only raw random tokens are valid on the
+    // legacy path. Each other origin has its own namespace in the shared database.
+    const tokenDigest = (kind: "session" | "challenge", key?: string) => {
+      if (!key || !/^[0-9a-f]{64}$/.test(key)) return "";
+      return origin === renderOrigin && kind === "session"
+        ? digest(key)
+        : digest([origin, kind, key].join("\n"));
+    };
+    const token = tokenDigest(
+      "session",
+      request.cookies.get(sessionName)?.value,
+    );
+    const challenge = tokenDigest(
+      "challenge",
+      request.cookies.get(challengeName)?.value,
+    );
     if (b.action === "logout") {
       await db.query("DELETE FROM underflow_team.sessions WHERE token=$1", [
         token,
@@ -552,7 +579,7 @@ export async function POST(request: NextRequest) {
         requireThat(r.rows[0].n < 1000, 429, "Please retry later.");
         await c.query(
           "INSERT INTO underflow_team.challenges(token,wallet,message,expires) VALUES($1,$2,$3,$4)",
-          [digest(key), address, message, expires],
+          [tokenDigest("challenge", key), address, message, expires],
         );
       });
       const r = reply({ message });
@@ -599,7 +626,7 @@ export async function POST(request: NextRequest) {
         await c.query(
           "INSERT INTO underflow_team.sessions(token,wallet,expires,message_hash,contract_signature) VALUES($1,$2,now()+interval '8 hours',$3,$4)",
           [
-            digest(key),
+            tokenDigest("session", key),
             row.wallet,
             valid ? null : hash,
             valid ? null : b.signature,

@@ -21,6 +21,7 @@ unset UNDERFLOW_WEBHOOK_SECRET UNDERFLOW_WEBHOOK_ORG UNDERFLOW_WEBHOOK_URL UNDER
 export RESEND_API_KEY=test-fixture RESEND_FROM=underflow@example.invalid
 export TEAM_ORIGIN=http://127.0.0.1:3089 UNDERFLOW_ORIGIN=http://127.0.0.1:3089
 export TEST_TXT="$root/txt"
+node contracts/p2/origins.mjs
 NODE_OPTIONS="--require=$PWD/contracts/p2/dns-fixture.cjs" node_modules/.bin/next start -H 127.0.0.1 -p 3089 --keepAliveTimeout 65000 > "$root/next.log" 2>&1 &
 server=$!
 trap 'kill "$server" 2>/dev/null || true; "$bin/pg_ctl" -D "$root/data" stop >/dev/null' EXIT
