@@ -335,6 +335,8 @@ if (process.env.BSC_TESTNET_RPC_URL === "http://127.0.0.1:3090") {
     rpc.close();
   }
 }
+const { accessTest } = await import("./access-test.mjs");
+const afterTransfer = await accessTest({ o, a, v, e, op, x });
 await op(e, "invite", { target: x.wallet, role: "viewer" }, 403);
 await op(a, "role", { target: e.wallet, role: "admin" }, 403);
 await op(a, "remove", { target: o.wallet }, 403);
@@ -346,6 +348,7 @@ await op(o, "remove", { target: e.wallet });
 await op(e, "read", {}, 403);
 await op(o, "transfer", { target: v.wallet });
 await op(o, "rename", { name: "No" }, 403);
+await afterTransfer();
 await op(v, "rename", { name: "New" });
 await op(o, "leave");
 await op(o, "read", {}, 403);

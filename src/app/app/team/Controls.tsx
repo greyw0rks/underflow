@@ -1,4 +1,5 @@
 "use client";
+import { encryptAudit, decryptAudit } from "../../../../sdk/envelope";
 import { History } from "./History";
 import { useEffect, useRef, useState } from "react";
 import { formatUnits, type Address } from "viem";
@@ -9,7 +10,7 @@ import {
   reconcileProgram,
   type Submission,
 } from "@/lib/program";
-import { notice } from "@/lib/wallet";
+import { WalletNotice, notice } from "@/lib/wallet";
 
 type Row = {
   cycle?: string;
@@ -39,6 +40,7 @@ type Board = {
   rows: Row[];
 };
 type Journal = {
+  localFile?: boolean;
   rows: {
     seq: string;
     actor: string;
@@ -85,6 +87,8 @@ export function Controls({
       plan: ReturnType<typeof teamPlan>;
     }>(),
     [receipt, save] = useState("");
+  const password = useRef<HTMLInputElement>(null),
+    repeatPassword = useRef<HTMLInputElement>(null);
   const [before, older] = useState<string>();
   const admin = role === "owner" || role === "admin";
   const alive = useRef(true),
@@ -118,6 +122,8 @@ export function Controls({
       if (document.hidden) {
         show(undefined);
         page(undefined);
+        if (password.current) password.current.value = "";
+        if (repeatPassword.current) repeatPassword.current.value = "";
       }
     };
     document.addEventListener("visibilitychange", conceal);
@@ -139,6 +145,14 @@ export function Controls({
   }
   function audit(download: boolean, cursor?: string) {
     void run(async () => {
+      const pass = password.current?.value || "";
+      if (
+        download &&
+        (pass.length < 12 || pass !== repeatPassword.current?.value)
+      )
+        throw new WalletNotice(
+          "Use matching passphrases of at least 12 characters.",
+        );
       const data = await call<Journal>(download ? "exportAudit" : "audit", {
         before: cursor,
       });
@@ -147,20 +161,24 @@ export function Controls({
         page(data);
         return;
       }
+      const ciphertext = await encryptAudit({ org, rows: data.rows }, pass);
+      if (password.current) password.current.value = "";
+      if (repeatPassword.current) repeatPassword.current.value = "";
+      if (!alive.current || document.hidden) return;
       const a = document.createElement("a");
       const url = URL.createObjectURL(
-        new Blob([JSON.stringify({ org, rows: data.rows }, null, 2)], {
-          type: "application/json",
+        new Blob([ciphertext], {
+          type: "application/octet-stream",
         }),
       );
       a.href = url;
-      a.download =
-        "underflow-audit-" + org + "-" + (cursor || "latest") + ".json";
+      a.download = "underflow-audit-" + Date.now() + ".ufaudit";
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       older(data.more ? data.rows.at(-1)?.seq : undefined);
       say(
-        data.rows.length + " audit entries exported. Store the file privately.",
+        data.rows.length +
+          " audit entries encrypted. Keep your passphrase separately.",
       );
     });
   }
@@ -704,16 +722,83 @@ export function Controls({
         <>
           <h3>Audit journal</h3>
           <p>
-            Owner and admin access only. Reads and exports are logged. JSON
-            files include wallet identifiers and exclude allocations. Keep
-            downloaded files private.
+            Owners and admins can read this journal. Reads and exports are
+            logged. Downloads are encrypted on this device and exclude
+            allocations. Lost passphrases cannot be recovered.
           </p>
           <button onClick={() => audit(false)}>View latest</button>
-          <button onClick={() => audit(true)}>Export audit JSON</button>
-          {before && (
-            <button onClick={() => audit(true, before)}>
-              Export older entries
-            </button>
+          <details>
+            <summary>Encrypted audit files</summary>
+            <label>
+              Audit passphrase
+              <input
+                type="password"
+                autoComplete="new-password"
+                ref={password}
+                maxLength={256}
+              />
+            </label>
+            <label>
+              Confirm for export
+              <input
+                type="password"
+                autoComplete="new-password"
+                ref={repeatPassword}
+                maxLength={256}
+              />
+            </label>
+            <p>
+              Use at least 12 characters. To view an existing file, enter its
+              passphrase above and select the file below. It stays on this
+              device.
+            </p>
+            <button onClick={() => audit(true)}>Export encrypted audit</button>
+            {before && (
+              <button onClick={() => audit(true, before)}>
+                Export older entries
+              </button>
+            )}
+            <label>
+              Open encrypted audit
+              <input
+                type="file"
+                accept=".ufaudit"
+                onChange={(e) => {
+                  const file = e.currentTarget.files?.[0];
+                  e.currentTarget.value = "";
+                  if (!file) return;
+                  const pass = password.current?.value || "";
+                  if (password.current) password.current.value = "";
+                  if (repeatPassword.current) repeatPassword.current.value = "";
+                  page(undefined);
+                  void run(async () => {
+                    try {
+                      if (file.size > 4000000) throw Error();
+                      const imported = await decryptAudit(
+                        await file.text(),
+                        pass,
+                      );
+                      if (imported.org !== org) throw Error();
+                      if (alive.current && !document.hidden) {
+                        page({ ...imported, more: false, localFile: true });
+                        say(
+                          "Opened local audit file. Use View latest for the live journal.",
+                        );
+                      }
+                    } catch {
+                      throw new WalletNotice(
+                        "Check your passphrase, team and file.",
+                      );
+                    }
+                  });
+                }}
+              />
+            </label>
+          </details>
+          {journal?.localFile && (
+            <strong>
+              Local file · View latest to return to the live journal
+            </strong>
           )}
           {journal?.rows.map((r) => (
             <p key={r.seq}>

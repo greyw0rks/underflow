@@ -262,3 +262,15 @@
 .tm .govern .execution strong { text-transform: capitalize; }
 .tm .govern .execution input { width: 100%; min-width: 0; }
 .tm .govern a { text-decoration: underline; text-underline-offset: 3px; }
+.tm .tm-card p.tm-domain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #115540;
+  background: #ddf8ea;
+  padding: 7px 12px;
+  border-radius: 12px;
+  max-width: 100%;
+}
+.tm .govern :is(input,select,code) { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.tm .govern .execution code { user-select: all; }

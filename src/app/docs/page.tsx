@@ -178,7 +178,10 @@ Withdrawable = accrued − previously_withdrawn`}
             <h3>Onchain milestone approvals</h3>
             <p>The <a href="/app/milestones">milestone vault</a> is a separate testnet contract outside Team limits. Fund each milestone separately. Two or more independent reviewers must attest to the same terms. Once quorum is reached, only the recipient can claim. Otherwise the sponsor can reclaim after expiry. Verify actual deposits and revoke the operator after funding.</p>
             <h3>Developer API</h3>
-            <p>Read public metadata at <a href="/api/v1/streams">/api/v1/streams</a> or query /api/v1/milestones?id=1 with an existing award ID. SDK 0.4.0 includes typed readers and a server webhook verifier. Outbound events require operator configuration.</p>
+            <p>Read public metadata at <a href="/api/v1/streams">/api/v1/streams</a> or query /api/v1/milestones?id=1 with an existing award ID. SDK 0.5.0 includes typed readers and a server webhook verifier. Outbound events require operator configuration.</p>
+            <p>Team sign-in supports deployed ERC-1271 wallets on BSC testnet. In <a href="/app/team">Team</a>, owners can open Access to verify domain control by DNS TXT for 30 days and issue revocable server keys. A domain badge confirms control at the time of verification only.</p>
+            <p>Use the SDK team client with /api/v1/team to read statuses or send a draft for owner review. Keep the key on your server. Payment approvals and signing stay in the dashboard.</p>
+            <p>Owners and admins can export encrypted audit files from the audit journal. Open them there or with the SDK audit module. Store the passphrase separately. Underflow cannot recover it.</p>
             <h3>Important limitations</h3>
             <ul className="docs-list">
               <li>Authorized people can copy information they receive. Revocation cannot erase it.</li>

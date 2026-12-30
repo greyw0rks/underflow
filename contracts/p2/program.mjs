@@ -227,7 +227,7 @@ test("OKX control chain cannot authorize a BSC batch", async () => {
 });
 
 import { cliffVesting, stagedGrant } from "../../sdk/schedules.ts";
-import { draftKey, seal, unseal } from "../../src/lib/draftVault.ts";
+import { draftKey, seal, unseal } from "../../sdk/envelope.ts";
 import { parseUnits } from "viem";
 test("cliffs enforce locked schedules and preserve micro units", () => {
   const lines = [{ recipient: "0x" + "11".repeat(20), amount: "1.000003" }];

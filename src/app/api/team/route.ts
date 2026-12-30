@@ -1,3 +1,5 @@
+import { validContract } from "@/lib/contractLogin";
+import { access, accessActions } from "@/lib/access";
 import { reconcile } from "@/lib/execution";
 import { controls, Problem } from "@/lib/teamControls";
 import { randomBytes, createHash } from "node:crypto";
@@ -9,6 +11,7 @@ import {
   getAddress,
   http,
   isAddress,
+  hashMessage,
   verifyMessage,
   zeroAddress,
   type Hex,
@@ -162,6 +165,10 @@ async function team(c: PoolClient, actor: string, b: Body) {
   requireThat(member, 403, deny);
   const owner = member.role === "owner",
     admin = owner || member.role === "admin";
+  if (typeof action === "string" && accessActions.has(action)) {
+    requireThat(owner, 403, deny);
+    return access(c, actor, organization.id, b);
+  }
   if (
     typeof action === "string" &&
     [
@@ -298,6 +305,12 @@ async function team(c: PoolClient, actor: string, b: Body) {
       : [];
     return {
       ...organization,
+      domain: (
+        await query(
+          "SELECT domain,expires FROM underflow_team.domains WHERE org=$1 AND verified IS NOT NULL AND expires>now()",
+          [org],
+        )
+      )[0],
       emailStatus: subscription?.verified
         ? "enabled"
         : subscription
@@ -546,31 +559,48 @@ export async function POST(request: NextRequest) {
     if (b.action === "verify") {
       requireThat(
         typeof b.signature === "string" &&
-          /^0x[0-9a-fA-F]{130}$/.test(b.signature),
+          /^0x(?:[0-9a-fA-F]{2}){0,3900}$/.test(b.signature),
         401,
         "Wallet signature required.",
       );
       const {
         rows: [row],
       } = await db.query(
-        "DELETE FROM underflow_team.challenges WHERE token=$1 AND expires>now() RETURNING wallet,message",
+        "DELETE FROM underflow_team.challenges WHERE token=$1 AND expires>now() RETURNING wallet,message,expires",
         [challenge],
       );
       requireThat(row, 401, "Sign-in challenge expired. Sign again.");
-      const valid = await verifyMessage({
-        address: row.wallet,
-        message: row.message,
-        signature: b.signature as Hex,
-      }).catch(() => false);
-      requireThat(valid, 401, "Signature did not match the wallet.");
+      const valid =
+        b.signature.length === 132 &&
+        (await verifyMessage({
+          address: row.wallet,
+          message: row.message,
+          signature: b.signature as Hex,
+        }).catch(() => false));
+      const hash = hashMessage(row.message);
+      requireThat(
+        valid || (await validContract(row.wallet, hash, b.signature as Hex)),
+        401,
+        "Signature did not match a wallet on BSC testnet.",
+      );
+      requireThat(
+        Date.parse(row.expires) > Date.now(),
+        401,
+        "Sign-in challenge expired.",
+      );
       const key = random();
       await transact(db, async (c) => {
         await c.query("DELETE FROM underflow_team.sessions WHERE token=$1", [
           token,
         ]);
         await c.query(
-          "INSERT INTO underflow_team.sessions(token,wallet,expires) VALUES($1,$2,now()+interval '8 hours')",
-          [digest(key), row.wallet],
+          "INSERT INTO underflow_team.sessions(token,wallet,expires,message_hash,contract_signature) VALUES($1,$2,now()+interval '8 hours',$3,$4)",
+          [
+            digest(key),
+            row.wallet,
+            valid ? null : hash,
+            valid ? null : b.signature,
+          ],
         );
       });
       const r = reply({ wallet: row.wallet });
@@ -582,7 +612,7 @@ export async function POST(request: NextRequest) {
       const {
         rows: [session],
       } = await c.query(
-        "SELECT wallet FROM underflow_team.sessions WHERE token=$1 AND expires>now()",
+        "SELECT wallet,message_hash,contract_signature FROM underflow_team.sessions WHERE token=$1 AND expires>now()",
         [token],
       );
       requireThat(
@@ -590,8 +620,29 @@ export async function POST(request: NextRequest) {
         401,
         "Sign in with the connected wallet.",
       );
+      if (
+        session.message_hash &&
+        !(await validContract(
+          session.wallet,
+          session.message_hash,
+          session.contract_signature,
+        ))
+      ) {
+        await c.query("DELETE FROM underflow_team.sessions WHERE token=$1", [
+          token,
+        ]);
+        return { invalidContract: true };
+      }
       return team(c, session.wallet, b);
     });
+    if ("invalidContract" in response)
+      return reply(
+        {
+          error:
+            "Smart wallet authorization changed or unavailable. Sign in again.",
+        },
+        401,
+      );
     if (b.action === "receipt")
       await reconcile(db, String(b.org), String(b.id));
     if ("verification" in response && response.verification) {

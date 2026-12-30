@@ -3,7 +3,7 @@ const { generatePrivateKey, privateKeyToAccount } = require("viem/accounts");
 const assert = require("node:assert/strict");
 (async () => {
   assert.equal(process.env.TEAM_ORIGIN, "http://127.0.0.1:3089");
-  const browser = await chromium.launch({timeout:120000});
+  const browser = await chromium.launch({ timeout: 120000 });
   try {
     const p = await browser.newPage({ viewport: { width: 360, height: 812 } });
     p.setDefaultTimeout(90000);
@@ -50,6 +50,26 @@ const assert = require("node:assert/strict");
     );
     await p.reload();
     await button("History").click();
+    await button("Access").click();
+    await button("Load organization access").click();
+    await p.getByLabel("Organization domain").fill("test.invalid");
+    await button("Generate TXT record").click();
+    await p.getByText("_underflow.test.invalid").waitFor();
+    await p.getByLabel("Integration name").fill("Test client");
+    await button("Create API key").click();
+    await p.getByText(/^uf97_[a-f0-9]{64}$/).waitFor();
+    await button("Hide key").click();
+    p.once("dialog", (d) => d.accept());
+    await button("Revoke key").click();
+    await button("Revoke key").waitFor({ state: "detached" });
+    assert(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    console.log(
+      "PASS mobile access, DNS instructions, one-time key and revocation",
+    );
     await button("Contacts").click();
     const contact = privateKeyToAccount(generatePrivateKey()).address;
     await p.getByLabel("Contact label").fill("Studio Test");
@@ -74,15 +94,36 @@ const assert = require("node:assert/strict");
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    await p.getByText("Encrypted audit files").click();
+    const auditPass = "disposable-test-secret";
+    await p.getByLabel("Audit passphrase").fill(auditPass);
+    await p.getByLabel("Confirm for export").fill(auditPass);
     const download = p.waitForEvent("download");
-    await button("Export audit JSON").click();
+    await button("Export encrypted audit").click();
     const file = await download;
-    const data = JSON.parse(
-      require("node:fs").readFileSync(await file.path(), "utf8"),
-    );
+    const rawFile = require("node:fs").readFileSync(await file.path(), "utf8");
+    assert(file.suggestedFilename().endsWith(".ufaudit"));
+    assert(!rawFile.includes("review") && !rawFile.includes(a.address));
+    const { decryptAudit } = await import("../../sdk/dist/audit.js");
+    const data = await decryptAudit(rawFile, auditPass);
     assert(data.rows.some((r) => r.action === "review"));
     assert(!JSON.stringify(data).includes("1.345678"));
-    console.log("PASS mobile spending policy, proposal, protected JSON export");
+    await assert.rejects(decryptAudit(rawFile, "incorrect-passphrase"));
+    await assert.rejects(
+      decryptAudit(rawFile.slice(0, -12) + "AAAAAAAAAAAA", auditPass),
+    );
+    await p.getByLabel("Audit passphrase").fill(auditPass);
+    await p
+      .getByLabel("Open encrypted audit")
+      .setInputFiles({
+        name: "test.ufaudit",
+        mimeType: "application/octet-stream",
+        buffer: Buffer.from(rawFile),
+      });
+    await p.getByText(/Opened local audit/).waitFor();
+    console.log(
+      "PASS mobile policy, proposal, encrypted audit roundtrip, SDK, wrong passphrase and tampering",
+    );
     await p.getByLabel("Automate payroll requests").check();
     await p.getByLabel(/One wallet,amount/).fill(contact + ",1.25");
     const when = new Date(Date.now() + 12 * 3600000);
@@ -172,8 +213,7 @@ const assert = require("node:assert/strict");
     p.once("dialog", (d) => d.accept());
     await button("Restore draft").click();
     await p.getByText("0 of 2 opened").waitFor();
-    const { draftKey, seal, unseal } =
-      await import("../../src/lib/draftVault.ts");
+    const { draftKey, seal, unseal } = await import("../../sdk/envelope.ts");
     const context = await p.evaluate(() =>
       Object.keys(localStorage).find((k) => k.includes(":payroll:")),
     );

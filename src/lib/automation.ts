@@ -70,6 +70,9 @@ export async function materialize(c: PoolClient, org: string) {
   return { created, missed };
 }
 export async function tick(db: Pool) {
+  await db.query(
+    "UPDATE underflow_team.inbox SET draft=NULL WHERE draft IS NOT NULL AND (expires<=now() OR key_id IN (SELECT id FROM underflow_team.api_keys WHERE expires<=now() OR revoked IS NOT NULL))",
+  );
   const { rows } = await db.query(
     `SELECT t.org FROM underflow_team.cycles t JOIN underflow_team.policies p ON t.org=p.org AND t.revision=p.revision WHERE NOT stopped AND remaining>0 AND starts<=now()+interval '24 hours' GROUP BY t.org ORDER BY min(starts) LIMIT 50`,
   );

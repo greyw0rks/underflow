@@ -1,4 +1,5 @@
 "use client";
+import { Access } from "./Access";
 import { Controls } from "./Controls";
 import { DataMode } from "@/components/app/DataMode";
 
@@ -34,6 +35,7 @@ type Listing = {
   invites: (Organization & { inviter: Address; expires: string })[];
 };
 type Team = Organization & {
+  domain?: { domain: string; expires: string };
   emailStatus: "off" | "pending" | "enabled";
   mailReady: boolean;
   contacts: { label: string; wallet: Address }[];
@@ -335,8 +337,10 @@ export default function TeamPage() {
                 <h2>Sign in with your wallet</h2>
                 <p>
                   Use a wallet signature to open your teams and invitations.
-                  Your session lasts eight hours. Signing in does not move funds
-                  or authorize spending.
+                  Deployed smart wallets must support ERC-1271 on BSC testnet
+                  and expose the contract address to this app. Your session
+                  lasts eight hours. Signing in does not move funds or authorize
+                  spending.
                 </p>
                 {account ? (
                   <button
@@ -417,6 +421,14 @@ export default function TeamPage() {
                 {team ? (
                   <section className="tm-card">
                     <h2>{team.name}</h2>
+                    {team.domain &&
+                      Date.parse(team.domain.expires) > Date.now() && (
+                        <p className="tm-domain">
+                          <ShieldCheck size={16} /> Domain verified ·{" "}
+                          {team.domain.domain} · until{" "}
+                          {stamp(team.domain.expires)}
+                        </p>
+                      )}
                     <p>
                       <b>{team.role}</b> · {descriptions[team.role]}
                     </p>
@@ -436,6 +448,7 @@ export default function TeamPage() {
                         "Contacts",
                         "Notifications",
                         ...(admin ? ["History"] : []),
+                        ...(owner ? ["Access"] : []),
                       ].map((t) => (
                         <button
                           key={t}
@@ -453,6 +466,19 @@ export default function TeamPage() {
                         </button>
                       ))}
                     </div>
+                    {panel === "Access" && owner && account && (
+                      <Access
+                        key={team.id + account}
+                        call={(action, fields) =>
+                          post(action, {
+                            org: team.id,
+                            wallet: account,
+                            ...fields,
+                          })
+                        }
+                        refresh={() => load(account, team.id)}
+                      />
+                    )}
                     {panel === "Approvals" &&
                       account &&
                       team.role !== "viewer" && (
