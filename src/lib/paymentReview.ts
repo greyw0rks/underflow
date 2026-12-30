@@ -1,3 +1,4 @@
+import { settlementStatus } from "./live";
 import { session, WalletNotice } from "./wallet";
 import { getAddress, parseAbi, parseUnits } from "viem";
 import { localId, nextEscrow } from "./deployments";
@@ -28,7 +29,7 @@ export async function paymentReview(
   if (
     rows.length !== group.streams.length ||
     !confirm(
-      "Sign a one-day permit to compare private deposits and cumulative payouts in this browser?",
+      "Sign a one-day permit to compare private deposits, payouts and cancellation refunds in this browser?",
     )
   )
     throw new WalletNotice("Verification cancelled.");
@@ -36,30 +37,47 @@ export async function paymentReview(
   const block = await s.client.getBlock();
   const results = [];
   for (const [i, stream] of group.streams.entries()) {
-    const [maker, , , , , , funded, paid] = await s.client.readContract({
-      address: nextEscrow,
-      abi: parseAbi([
-        "function streams(uint256) view returns(address,uint64,uint64,uint64,uint64,uint8,bytes32,bytes32)",
-      ]),
-      functionName: "streams",
-      args: [localId(BigInt(stream))],
-      blockNumber: block.number,
-    });
+    await check();
+    const [maker, start, duration, paused, stopped, , funded, paid] =
+      await s.client.readContract({
+        address: nextEscrow,
+        abi: parseAbi([
+          "function streams(uint256) view returns(address,uint64,uint64,uint64,uint64,uint8,bytes32,bytes32)",
+        ]),
+        functionName: "streams",
+        args: [localId(BigInt(stream))],
+        blockNumber: block.number,
+      });
     if (maker !== getAddress(account))
       throw new WalletNotice("Sending wallet mismatch.");
     const actual = await decrypt(funded),
       sent = await decrypt(paid);
+    const returned = stopped
+      ? await decrypt(
+          await s.client.readContract({
+            address: nextEscrow,
+            abi: parseAbi(["function refunded(uint256) view returns(bytes32)"]),
+            functionName: "refunded",
+            args: [localId(BigInt(stream))],
+            blockNumber: block.number,
+          }),
+        )
+      : 0n;
     results.push(
       "#" +
         stream +
         " · " +
-        (actual !== parseUnits(rows[i].amount, 6)
-          ? "deposit mismatch"
-          : sent === actual
-            ? "fully paid"
-            : sent === 0n
-              ? "funded, no payout"
-              : "funded, partial payout"),
+        settlementStatus(
+          parseUnits(rows[i].amount, 6),
+          actual,
+          sent,
+          returned,
+          start,
+          duration,
+          paused,
+          stopped,
+          block.timestamp,
+        ),
     );
   }
   await check();

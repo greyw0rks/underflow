@@ -69,15 +69,34 @@ export async function materialize(c: PoolClient, org: string) {
   }
   return { created, missed };
 }
+// Only aggregate booleans leave the worker. Include catch-up work done by the dashboard.
+export async function payrollHealth(db: Pool) {
+  const {
+    rows: [row],
+  } = await db.query<{
+    stale: boolean;
+    overdue: boolean;
+    skipped: boolean;
+    expired: boolean;
+    backlog: boolean;
+  }>(`SELECT
+  NOT EXISTS(SELECT 1 FROM underflow_team.worker_runs WHERE finished>=now()-interval '90 minutes') AS stale,
+  EXISTS(SELECT 1 FROM underflow_team.worker_runs) AND NOT EXISTS(SELECT 1 FROM underflow_team.worker_runs WHERE finished>=now()-interval '2 hours') AS overdue,
+  EXISTS(SELECT 1 FROM underflow_team.journal WHERE action='payrollMissed' AND created>=now()-interval '24 hours') AS skipped,
+  EXISTS(SELECT 1 FROM underflow_team.requests r JOIN underflow_team.policies p ON p.org=r.org AND p.revision=r.revision WHERE r.cycle IS NOT NULL AND r.state='open' AND r.expires BETWEEN now()-interval '24 hours' AND now()) AS expired,
+  EXISTS(SELECT 1 FROM underflow_team.cycles t JOIN underflow_team.policies p ON p.org=t.org AND p.revision=t.revision JOIN underflow_team.members m ON m.org=t.org AND m.wallet=t.maker AND m.role!='viewer' WHERE NOT t.stopped AND t.remaining>0 AND t.starts<=now()+interval '2 hours') AS backlog`);
+  return row;
+}
 export async function tick(db: Pool) {
   await db.query(
     "UPDATE underflow_team.inbox SET draft=NULL WHERE draft IS NOT NULL AND (expires<=now() OR key_id IN (SELECT id FROM underflow_team.api_keys WHERE expires<=now() OR revoked IS NOT NULL))",
   );
   const { rows } = await db.query(
-    `SELECT t.org FROM underflow_team.cycles t JOIN underflow_team.policies p ON t.org=p.org AND t.revision=p.revision WHERE NOT stopped AND remaining>0 AND starts<=now()+interval '24 hours' GROUP BY t.org ORDER BY min(starts) LIMIT 50`,
+    `SELECT t.org FROM underflow_team.cycles t JOIN underflow_team.policies p ON t.org=p.org AND t.revision=p.revision JOIN underflow_team.members m ON m.org=t.org AND m.wallet=t.maker AND m.role!='viewer' WHERE NOT stopped AND remaining>0 AND starts<=now()+interval '24 hours' GROUP BY t.org ORDER BY min(starts) LIMIT 50`,
   );
   let created = 0,
-    missed = 0;
+    missed = 0,
+    failedTeams = 0;
   for (const { org } of rows) {
     const c = await db.connect();
     try {
@@ -86,20 +105,20 @@ export async function tick(db: Pool) {
         "SELECT id FROM underflow_team.organizations WHERE id=$1 FOR UPDATE SKIP LOCKED",
         [org],
       );
-      if (locked.rowCount) {
-        const result = await materialize(c, org);
+      const result = locked.rowCount ? await materialize(c, org) : null;
+      await c.query("COMMIT");
+      if (result) {
         created += result.created;
         missed += result.missed;
       }
-      await c.query("COMMIT");
-    } catch (e) {
+    } catch {
       await c.query("ROLLBACK");
-      throw e;
+      failedTeams++;
     } finally {
       c.release();
     }
   }
-  return { created, missed, ...(await deliver(db)) };
+  return { created, missed, failedTeams, ...(await deliver(db)) };
 }
 async function deliver(db: Pool) {
   const {
@@ -108,7 +127,8 @@ async function deliver(db: Pool) {
     UNDERFLOW_WEBHOOK_ORG: org,
     UNDERFLOW_WEBHOOK_SINCE: since,
   } = process.env;
-  if (!url && !secret && !org && !since) return { webhooks: "disabled" };
+  if (!url && !secret && !org && !since)
+    return { webhooks: "disabled", failures: 0 };
   if (
     !url ||
     !secret ||

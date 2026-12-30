@@ -175,7 +175,7 @@ export async function history(
     params,
   );
   const worker = await c.query(
-    "SELECT finished FROM underflow_team.worker_runs WHERE trigger_type='schedule' ORDER BY id DESC LIMIT 1",
+    "SELECT finished FROM underflow_team.worker_runs ORDER BY id DESC LIMIT 1",
   );
   return {
     rows,

@@ -1,4 +1,5 @@
 "use client";
+import { recoverBatchHash } from "@/lib/program";
 import { paymentReview } from "@/lib/paymentReview";
 import { Reserve } from "./Reserve";
 import Link from "next/link";
@@ -48,6 +49,7 @@ export function History({
     };
   }, [privateStatus]);
   async function reload() {
+    reveal("");
     set(await call<Ledger>("history"));
     show({});
   }
@@ -74,9 +76,23 @@ export function History({
         <>
           <p>
             {data.lastTick
-              ? "Last scheduled worker check · " + date(data.lastTick)
+              ? "Last payroll worker check · " + date(data.lastTick)
               : "No scheduled check recorded yet."}
           </p>
+          {(!data.lastTick ||
+            Date.now() - Date.parse(data.lastTick) > 2 * 3600000) && (
+            <p role="alert">
+              Payroll checks are overdue or unavailable. Refresh Approvals to
+              collect due requests and review skipped periods before
+              rescheduling.
+            </p>
+          )}
+          {data.rows.some((r) => r.cycle && r.status === "expired") && (
+            <p>
+              Some payroll requests expired before release. Filter by expired
+              and check receipts before replacing a run.
+            </p>
+          )}
           <label>
             Show requests
             <select value={filter} onChange={(e) => select(e.target.value)}>
@@ -146,7 +162,8 @@ export function History({
                       const group = await call<
                         Parameters<typeof paymentReview>[1]
                       >("reviewFunding", { id: r.id });
-                      reveal(r.id + (await paymentReview(account, group)));
+                      const result = await paymentReview(account, group);
+                      if (!document.hidden) reveal(r.id + result);
                     })
                   }
                 >
@@ -167,8 +184,21 @@ export function History({
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    const tx = new FormData(e.currentTarget).get("tx");
+                    const fields = new FormData(e.currentTarget);
+                    const reference = String(fields.get("tx") || "").trim();
+                    const batch = fields.has("batch");
                     void run(async () => {
+                      const tx = batch
+                        ? await recoverBatchHash(account, reference)
+                        : reference;
+                      if (
+                        r.tx &&
+                        r.tx.toLowerCase() !== tx.toLowerCase() &&
+                        !confirm(
+                          "Replace this receipt reference? The original hash remains in the audit journal. No new payment will be sent.",
+                        )
+                      )
+                        return;
                       await call("receipt", { id: r.id, tx });
                       await reload();
                     });
@@ -176,16 +206,31 @@ export function History({
                 >
                   <label>
                     BSC testnet transaction hash
+                    {r.maker === account && " or wallet batch reference"}
                     <input
                       key={r.tx}
                       name="tx"
                       placeholder="0x…"
                       required
-                      pattern="0x[a-fA-F0-9]{64}"
+                      maxLength={512}
+                      pattern={
+                        r.maker === account ? undefined : "0x[a-fA-F0-9]{64}"
+                      }
                       defaultValue={r.tx}
                       readOnly={!!r.tx && r.maker !== account}
                     />
                   </label>
+                  {r.maker === account && (
+                    <label>
+                      <input type="checkbox" name="batch" /> Resolve a batch
+                      reference with my wallet
+                    </label>
+                  )}
+                  <p>
+                    After an interruption, check your original wallet history
+                    before sending again. Checking a receipt never submits a
+                    payment.
+                  </p>
                   <button>Check receipt</button>
                 </form>
               )}

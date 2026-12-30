@@ -182,26 +182,48 @@ export async function submit(
   });
   return { kind: "batch", ref: result.id, size: rows.length } as const;
 }
+// A call bundle ID is wallet-local. Only its resolved transaction hash goes to Teams.
+export async function recoverBatchHash(account: string, ref: string) {
+  check(
+    ref.length > 0 && ref.length <= 512 && !/\s/.test(ref),
+    "Enter the original wallet batch reference.",
+  );
+  const { wallet, client, account: user } = await session();
+  check(
+    user === getAddress(account) && (await client.getChainId()) === 97,
+    "Reconnect the sending wallet on BSC testnet.",
+  );
+  const status = await wallet.getCallsStatus({ id: ref });
+  check(status.status !== "pending", "Still pending. Check again shortly.");
+  check(
+    status.chainId === 97 &&
+      status.status === "success" &&
+      status.atomic &&
+      status.receipts?.length === 1,
+    "Batch unverified. Review wallet history before starting again.",
+  );
+  const hash = status.receipts[0].transactionHash;
+  check(
+    /^0x[a-fA-F0-9]{64}$/.test(hash) &&
+      !document.hidden &&
+      (await wallet.getAddresses())[0] === user &&
+      (await client.getChainId()) === 97,
+    "Check the batch receipt and reconnect the original wallet.",
+  );
+  return hash;
+}
+
 export async function reconcileProgram(
   account: Address,
   rows: Opening[],
   submission: Submission,
 ) {
-  const { wallet, client, account: user } = await session();
+  const { client, account: user } = await session();
   check(user === getAddress(account), "Reconnect the sending wallet.");
-  let hash = submission.ref as Hex;
-  if (submission.kind === "batch") {
-    const status = await wallet.getCallsStatus({ id: submission.ref });
-    check(status.status !== "pending", "Still pending. Check again shortly.");
-    check(
-      status.chainId === 97 &&
-        status.status === "success" &&
-        status.atomic &&
-        status.receipts?.length === 1,
-      "Batch unverified. Review wallet history before starting again.",
-    );
-    hash = status.receipts[0].transactionHash;
-  }
+  const hash =
+    submission.kind === "batch"
+      ? await recoverBatchHash(account, submission.ref)
+      : (submission.ref as Hex);
   const receipt = await client
     .getTransactionReceipt({ hash })
     .catch(() => undefined);

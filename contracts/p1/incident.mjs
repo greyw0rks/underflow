@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-const title = "[Underflow] Live testnet health check failing";
-const marker = "<!-- underflow-monitor-v1 -->";
-export function incident(status, issues, run) {
+const healthTitle = "[Underflow] Live testnet health check failing";
+const healthMarker = "<!-- underflow-monitor-v1 -->";
+export function incident(status, issues, run, payroll = false) {
+  const title = payroll ? "[Underflow] Payroll needs review" : healthTitle;
+  const marker = payroll ? "<!-- underflow-payroll-v1 -->" : healthMarker;
   const open = issues.find(
     (i) =>
       i.title === title &&
@@ -28,11 +30,15 @@ export function incident(status, issues, run) {
     path: "",
     fields: {
       title,
-      body:
-        marker +
-        "\nThe Render dashboard or its indexed testnet data failed two checks. Inspect the [workflow log](" +
-        run +
-        ") and the [operations guide](../blob/main/P1.md). This issue closes after a successful check.",
+      body: payroll
+        ? marker +
+          "\nInspect the [worker run](" +
+          run +
+          ") and Team → Approvals → Execution history. Check skipped cycles, expired approvals and existing receipts before rescheduling. A new run cannot release funds. This issue closes after a healthy worker run with no recent missed periods."
+        : marker +
+          "\nThe Render dashboard or its indexed testnet data failed two checks. Inspect the [workflow log](" +
+          run +
+          ") and the [operations guide](../blob/main/P1.md). This issue closes after a successful check.",
     },
   };
 }
@@ -55,7 +61,12 @@ if (
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
-  const change = incident(process.argv[2], issues, run);
+  const change = incident(
+    process.argv[2],
+    issues,
+    run,
+    process.argv[3] === "payroll",
+  );
   if (change) {
     gh(
       "--method",

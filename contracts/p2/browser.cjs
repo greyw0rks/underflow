@@ -33,7 +33,10 @@ const assert = require("node:assert/strict");
     const button = (name) =>
       p.getByRole("button", { name, exact: true }).last();
     await button("Connect wallet").click();
-    assert(await button("WalletConnect").isDisabled());
+    assert.equal(
+      await button("WalletConnect").isEnabled(),
+      !!process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID,
+    );
     await button("Browser wallet").click();
     await button("Sign in to Teams").click();
     await p.getByLabel("Team name").fill("Studio");
@@ -113,13 +116,11 @@ const assert = require("node:assert/strict");
       decryptAudit(rawFile.slice(0, -12) + "AAAAAAAAAAAA", auditPass),
     );
     await p.getByLabel("Audit passphrase").fill(auditPass);
-    await p
-      .getByLabel("Open encrypted audit")
-      .setInputFiles({
-        name: "test.ufaudit",
-        mimeType: "application/octet-stream",
-        buffer: Buffer.from(rawFile),
-      });
+    await p.getByLabel("Open encrypted audit").setInputFiles({
+      name: "test.ufaudit",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(rawFile),
+    });
     await p.getByText(/Opened local audit/).waitFor();
     console.log(
       "PASS mobile policy, proposal, encrypted audit roundtrip, SDK, wrong passphrase and tampering",

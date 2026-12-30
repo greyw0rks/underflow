@@ -25,7 +25,8 @@ const hooks = registerHooks({
     return next(id, context);
   },
 });
-const { submit, reconcileProgram } = await import("../../src/lib/program.ts");
+const { submit, reconcileProgram, recoverBatchHash } =
+  await import("../../src/lib/program.ts");
 hooks.deregister();
 test("atomic opening preparation, single option, balance, receipt order and terms guards", async () => {
   const user = "0x" + "12".repeat(20),
@@ -135,6 +136,9 @@ test("atomic opening preparation, single option, balance, receipt order and term
     (await reconcileProgram(user, openings, submission)).map((r) => r.id),
     ["5", "7"],
   );
+  assert.equal(await recoverBatchHash(user, submission.ref), hash);
+  await assert.rejects(recoverBatchHash(user, "two words"), /reference/);
+  assert.equal(sent.length, 1);
   logs.reverse();
   await assert.rejects(
     reconcileProgram(user, openings, submission),
@@ -288,4 +292,61 @@ test("Web Crypto draft round trip, fresh nonces, account isolation and backup in
     unseal(context, pass, raw.slice(0, -9) + "AA" + raw.slice(-7)),
   );
   await assert.rejects(draftKey("short"));
+});
+
+import { settlementStatus } from "../../src/lib/live.ts";
+import { alerts } from "./payroll-monitor.mjs";
+import { incident } from "../p1/incident.mjs";
+test("cancellation separates earned withdrawals from actual, partial and retried refunds", () => {
+  const status = (paid, returned, stopped = 150n) =>
+    settlementStatus(101n, 101n, paid, returned, 100n, 100n, 0n, stopped, 250n);
+  assert.match(status(50n, 0n), /outstanding.*recipient settled/);
+  assert.match(status(0n, 20n), /partial refund.*recipient still owed/);
+  assert.match(status(50n, 51n), /refund complete.*recipient settled/);
+  assert.match(status(51n, 51n), /inconsistent/);
+  assert.match(status(50n, 52n), /inconsistent/);
+  assert.match(status(0n, 101n, 90n), /refund complete/);
+  assert.equal(status(101n, 0n, 0n), "fully paid");
+});
+test("payroll alerts fail closed, deduplicate and leave health incidents alone", () => {
+  const ok = {
+    backup: false,
+    overdue: false,
+    expired: false,
+    skipped: false,
+    backlog: false,
+    missed: 0,
+    verified: 0,
+    created: 1,
+    failedTeams: 0,
+    failures: 0,
+  };
+  assert.deepEqual(alerts(ok), []);
+  assert.throws(() => alerts({}));
+  assert.deepEqual(alerts({ standby: true }), ["standby"]);
+  for (const k of [
+    "overdue",
+    "expired",
+    "skipped",
+    "backlog",
+    "missed",
+    "failedTeams",
+    "failures",
+  ])
+    assert.deepEqual(
+      alerts({ ...ok, [k]: typeof ok[k] === "boolean" ? true : 1 }),
+      [k],
+    );
+  const bot = { user: { login: "github-actions[bot]" }, number: 42 };
+  const health = { ...bot, ...incident("failure", [], "run").fields };
+  const issue = {
+    ...bot,
+    ...incident("failure", [health], "run", true).fields,
+  };
+  assert.equal(incident("failure", [issue], "run", true), null);
+  assert.equal(incident("success", [health], "run", true), null);
+  assert.equal(
+    incident("success", [issue], "run", true).fields.state,
+    "closed",
+  );
 });

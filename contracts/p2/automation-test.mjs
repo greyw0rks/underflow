@@ -10,7 +10,7 @@ const hooks = registerHooks({
     return next(id, ctx);
   },
 });
-const { tick } = await import("../../src/lib/automation.ts");
+const { tick, payrollHealth } = await import("../../src/lib/automation.ts");
 hooks.deregister();
 export async function automation({ op, o, e, a, v, org, draft }) {
   assert.equal(process.env.TEAM_ORIGIN, "http://127.0.0.1:3089");
@@ -31,6 +31,17 @@ export async function automation({ op, o, e, a, v, org, draft }) {
   };
   const original = globalThis.fetch;
   try {
+    assert.deepEqual(await payrollHealth(db), {
+      stale: true,
+      overdue: false,
+      skipped: false,
+      expired: false,
+      backlog: false,
+    });
+    await db.query(
+      "INSERT INTO underflow_team.worker_runs(trigger_type,created,missed,verified) VALUES('schedule',0,0,0)",
+    );
+    assert.equal((await payrollHealth(db)).stale, false);
     const resp = await fetch(
       process.env.TEAM_ORIGIN + "/api/internal/payroll",
       { method: "POST" },
@@ -54,7 +65,10 @@ export async function automation({ op, o, e, a, v, org, draft }) {
       "UPDATE underflow_team.cycles SET starts=now()-interval '1 hour' WHERE id=$1",
       [cycle.id],
     );
+    assert.equal((await payrollHealth(db)).backlog, true);
     assert.equal((await tick(db)).missed, 1);
+    assert.equal((await payrollHealth(db)).skipped, true);
+    assert.equal((await payrollHealth(db)).backlog, false);
     await op(o, "stopPayroll", cycle);
     assert.equal((await op(e, "approvals")).rows.length, 0);
     const ledger = await op(a, "history");
