@@ -6,6 +6,7 @@ const hooks = registerHooks({
     if (
       [
         "./deployments",
+        "./teamReport",
         "./teamPlan",
         "../../sdk/vault",
         "../../sdk/index",

@@ -172,6 +172,9 @@ async function team(c: PoolClient, actor: string, b: Body) {
   if (
     typeof action === "string" &&
     [
+      "report",
+      "reportAmounts",
+      "exportReport",
       "reviewFunding",
       "reviewReserve",
       "reserve",

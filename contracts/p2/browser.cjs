@@ -157,7 +157,91 @@ const assert = require("node:assert/strict");
       ),
     );
     console.log("PASS mobile payroll scheduling, stop, filtered history");
-    await button("Notifications").click();
+    await button("Reports").focus();
+    await p.keyboard.press("Enter");
+    await p.getByLabel("Report period").selectOption("7");
+    await p.getByLabel("Request type").selectOption("payroll");
+    await button("Run report").click();
+    await p.locator(".tm-report .tm-bars").waitFor();
+    assert.equal(await p.locator(".tm-bars li").count(), 7);
+    assert.equal(await p.locator(".tm-stats dd").first().innerText(), "1");
+    assert.equal(await p.locator(".tm-totals").count(), 0);
+    await button("Show test-token totals").click();
+    await p.locator(".tm-totals").waitFor();
+    assert((await p.locator(".tm-totals").innerText()).includes("1.25"));
+    await p.evaluate(() => {
+      Object.defineProperty(document, "hidden", {
+        value: true,
+        configurable: true,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete document.hidden;
+    });
+    await p.locator(".tm-totals").waitFor({ state: "detached" });
+    const reportDownload = p.waitForEvent("download");
+    await button("Download counts CSV").click();
+    const content = require("node:fs").readFileSync(
+      await (await reportDownload).path(),
+      "utf8",
+    );
+    assert.match(content, /Scheduled payroll,cancelled,1/);
+    assert(!/1\.25|0x|Studio|1\.345678/.test(content));
+    await p.getByLabel("Report period").selectOption("90");
+    assert.equal(await p.locator(".tm-stats").count(), 0);
+    await p.getByLabel("Request type").selectOption("all");
+    await button("Run report").click();
+    await p.locator(".tm-report .tm-bars").waitFor();
+    assert.equal(await p.locator(".tm-stats dd").first().innerText(), "2");
+    await p.addScriptTag({
+      content: require("../../.local/p1-tools/node_modules/axe-core").source,
+    });
+    const scan = () =>
+      p.evaluate(async () =>
+        (
+          await axe.run(document, {
+            runOnly: {
+              type: "tag",
+              values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
+            },
+          })
+        ).violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+      );
+    for (const width of [320, 390, 1440]) {
+      await p.setViewportSize({ width, height: 860 });
+      assert(
+        await p.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth + 1,
+        ),
+        "report overflow " + width,
+      );
+      assert(
+        await p.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              ".tm-tabs button,.tm-report button,.tm-report select",
+            ),
+          ].every((n) => n.getBoundingClientRect().height >= 44),
+        ),
+      );
+      assert.deepEqual(await scan(), []);
+    }
+    await p.setViewportSize({ width: 360, height: 812 });
+    console.log(
+      "PASS signed-in Reports keyboard, totals concealment, CSV, mobile targets, overflow and axe",
+    );
+    for (const section of [
+      "Members",
+      "Approvals",
+      "Access",
+      "Contacts",
+      "History",
+      "Streams",
+      "Notifications",
+    ]) {
+      await button(section).click();
+      assert.deepEqual(await scan(), [], section + " accessibility");
+    }
+    console.log("PASS mobile accessibility across all signed-in team sections");
     await p.getByText("No notifications yet.").waitFor();
     await p.getByRole("link", { name: /Personal payroll/ }).click();
     await p.getByText("Use a team contact").click();

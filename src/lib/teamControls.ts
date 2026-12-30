@@ -1,3 +1,4 @@
+import { teamReport } from "./teamReport";
 import { awardSponsor, history } from "./execution";
 import type { PoolClient } from "pg";
 import { fingerprint as digestPlan, materialize } from "./automation";
@@ -42,6 +43,28 @@ export async function controls(
       [org, actor, action, subject ?? null],
     );
   check(admin || role === "editor", 403, denied);
+  if (
+    action === "report" ||
+    action === "reportAmounts" ||
+    action === "exportReport"
+  ) {
+    check(admin, 403, denied);
+    const { days, scope } = b;
+    check(
+      (days === 7 || days === 30 || days === 90) &&
+        (scope === "all" || scope === "payroll"),
+      400,
+      "Choose a report period and scope.",
+    );
+    const result = await teamReport(
+      c,
+      org,
+      { days, scope },
+      action === "reportAmounts",
+    );
+    await log(scope + " / " + days + " days");
+    return result;
+  }
   if (action === "reviewFunding") {
     check(
       typeof b.id === "string" &&

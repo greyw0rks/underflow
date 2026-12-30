@@ -107,6 +107,14 @@ console.log(
 );
 // Exercise the public team API with separate signed sessions.
 {
+  const filters = { days: 30, scope: "all" };
+  for (const action of ["report", "reportAmounts", "exportReport"]) {
+    for (const u of [v, e, x]) await op(u, action, filters, 403);
+    await op(a, action, { ...filters, days: 365 }, 400);
+    await op(o, action, { ...filters, scope: "invalid" }, 400);
+  }
+  assert.deepEqual((await op(o, "report", filters)).rows, []);
+  assert.equal((await op(a, "reportAmounts", filters)).cap, null);
   const policy = { limit: "8.5", daily: "10", quorum: 2 };
   const draft = {
     csv: x.wallet + ",6.123456",
@@ -179,6 +187,31 @@ console.log(
     (await op(a, "history")).rows.find((r) => r.id === ticket.id).status,
     "pending",
   );
+  const report = await op(a, "exportReport", filters);
+  assert.equal(report.skipped, 1);
+  assert.equal(report.active, 0);
+  assert.equal(report.rows.find((r) => r.status === "pending").count, 1);
+  assert.equal(report.rows.find((r) => r.status === "approved").count, 1);
+  assert(!JSON.stringify(report).includes("6123456"));
+  assert(!JSON.stringify(report).includes("0x"));
+  const payroll = await op(o, "report", { days: 7, scope: "payroll" });
+  assert.equal(
+    payroll.rows.reduce((n, r) => n + r.count, 0),
+    2,
+  );
+  assert(
+    payroll.rows.every(
+      (r) => r.status === "cancelled" && r.category === "Scheduled payroll",
+    ),
+  );
+  const amounts = await op(a, "reportAmounts", { days: 90, scope: "all" });
+  assert.equal(amounts.authorized, "6123456");
+  assert.equal(amounts.today, "6123456");
+  assert.equal(amounts.cap, "10000000");
+  assert.equal(
+    (await op(a, "reportAmounts", { ...filters, scope: "payroll" })).authorized,
+    "0",
+  );
   const stale = await propose();
   await op(o, "policy", { ...policy, quorum: 1 });
   await op(a, "review", stale, 409);
@@ -189,6 +222,7 @@ console.log(
   await op(a, "approve", removed);
   await op(o, "role", { target: a.wallet, role: "viewer" });
   await op(a, "exportAudit", {}, 403);
+  await op(a, "reportAmounts", filters, 403);
   await op(o, "role", { target: a.wallet, role: "admin" });
   await op(e, "release", removed, 409);
   await op(o, "policy", { ...policy, treasury: true, quorum: 1 }, 400);
@@ -213,7 +247,15 @@ console.log(
   console.log(
     "PASS treasury policy, direct route rejection, reviewers and replay",
   );
+  const updated = await op(o, "report", filters);
+  assert(updated.rows.some((r) => r.status === "treasury"));
+  assert(updated.rows.some((r) => r.status === "superseded"));
   const exportRows = await op(a, "exportAudit");
+  for (const action of ["exportReport", "reportAmounts", "report"])
+    assert(exportRows.rows.some((r) => r.action === action));
+  console.log(
+    "PASS reporting access, redaction, exact totals, payroll filters, skipped periods, revocation and audit",
+  );
   assert(!JSON.stringify(exportRows).includes("6.123456"));
   assert(!JSON.stringify(exportRows).includes("6123456"));
   assert.equal(exportRows.rows.filter((r) => r.action === "release").length, 1);

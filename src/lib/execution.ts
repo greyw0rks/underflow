@@ -1,3 +1,4 @@
+import { requestStatus } from "./teamReport";
 import type { Pool, PoolClient } from "pg";
 import {
   createPublicClient,
@@ -158,9 +159,7 @@ export async function history(
   const { rows } = await c.query(
     `SELECT r.id,r.cycle,r.maker,r.signers,r.created,r.released,r.expires,r.draft->>'program' AS program,
  r.draft->>'start' AS start,e.tx,e.checked,e.streams,
- CASE WHEN r.signers IS NOT NULL THEN 'treasury' WHEN r.state='released' THEN coalesce(e.status,'authorized') WHEN r.state!='open' THEN r.state
- WHEN p.revision!=r.revision THEN 'superseded' WHEN r.expires<=now() THEN 'expired'
- WHEN (SELECT count(*) FROM underflow_team.votes v WHERE v.request=r.id)>=p.quorum THEN 'approved' ELSE 'awaiting votes' END status
+ ${requestStatus} status
  FROM underflow_team.requests r JOIN underflow_team.policies p ON p.org=r.org
  LEFT JOIN underflow_team.executions e ON e.request=r.id
  WHERE r.org=$1 AND (r.maker=$2 OR $3) ORDER BY r.created DESC LIMIT 100`,

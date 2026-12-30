@@ -27,6 +27,7 @@ trap 'kill "$server" 2>/dev/null || true; "$bin/pg_ctl" -D "$root/data" stop >/d
 for i in {1..90}; do curl -fsS "$TEAM_ORIGIN/app/team" -o /dev/null 2>/dev/null && break; sleep 1; done
 kill -0 "$server"
 node --experimental-strip-types contracts/p2/receipt-test.mjs
+node --experimental-strip-types contracts/p2/report-test.mjs
 node --experimental-strip-types contracts/p2/session.mjs
 node contracts/p2/validate-access.mjs
 PATH="$HOME/.foundry/bin:$PATH" node contracts/p2/contract-login.mjs

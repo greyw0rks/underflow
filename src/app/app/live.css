@@ -166,3 +166,14 @@
 .payment-overlay > div > button {display:inline-flex;align-items:center;gap:9px;background:var(--accent);border-radius:32px;padding:12px 20px;font-size:15px;font-weight:650}
 .payment-overlay button svg {width:18px;height:18px}
 .payment-overlay > div > p {margin:7px 0 16px;font-size:14px}
+
+.lv .lv-top :focus-visible {outline:3px solid #07568a;outline-offset:2px}
+@media(max-width:760px){
+ .lv .lv-top nav a,.lv .lv-top button {min-height:44px;font-size:13px}
+ .lv .lv-top nav {gap:5px}
+ .lv .lv-top nav a:nth-child(n+6) {flex:auto}
+ .lv .lv-top button {white-space:normal}
+}
+@media(prefers-reduced-motion:reduce){
+ .lv *, .lv *::before,.lv *::after {scroll-behavior:auto!important;transition-duration:0s!important;animation-duration:0s!important}
+}

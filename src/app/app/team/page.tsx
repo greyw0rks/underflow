@@ -1,4 +1,5 @@
 "use client";
+import { Reports } from "./Reports";
 import { Access } from "./Access";
 import { Controls } from "./Controls";
 import { DataMode } from "@/components/app/DataMode";
@@ -122,7 +123,14 @@ export default function TeamPage() {
     if (content?.role !== "owner")
       setRole((r) => (r === "admin" ? "viewer" : r));
     if (content?.role !== "owner" && content?.role !== "admin")
-      setPanel((t) => (t === "History" ? "Members" : t));
+      setPanel((t) =>
+        ["History", "Reports", "Access"].includes(t) ||
+        (t === "Approvals" && content?.role === "viewer")
+          ? "Members"
+          : t,
+      );
+    else if (content.role !== "owner")
+      setPanel((t) => (t === "Access" ? "Members" : t));
   }
   async function run(action: string, fields: Record<string, string> = {}) {
     if (working.current) return;
@@ -288,6 +296,9 @@ export default function TeamPage() {
   );
   return (
     <div className="app-root lv">
+      <a className="tm-skip" href="#team-content">
+        Skip to team workspace
+      </a>
       <div className="app-backdrop-grid" />
       <header className="lv-top">
         <Link href="/">
@@ -303,7 +314,7 @@ export default function TeamPage() {
           </button>
         </WalletChoice>
       </header>
-      <main className="tm">
+      <main className="tm" id="team-content" tabIndex={-1}>
         <DataMode />
         <div className="lv-row lv-heading">
           <div>
@@ -440,14 +451,18 @@ export default function TeamPage() {
                         Personal vesting ↗
                       </Link>
                     </div>
-                    <div className="tm-actions tm-tabs">
+                    <div
+                      className="tm-actions tm-tabs"
+                      role="group"
+                      aria-label="Team sections"
+                    >
                       {[
                         "Members",
                         ...(team.role !== "viewer" ? ["Approvals"] : []),
                         "Streams",
                         "Contacts",
                         "Notifications",
-                        ...(admin ? ["History"] : []),
+                        ...(admin ? ["Reports", "History"] : []),
                         ...(owner ? ["Access"] : []),
                       ].map((t) => (
                         <button
@@ -466,6 +481,14 @@ export default function TeamPage() {
                         </button>
                       ))}
                     </div>
+                    {panel === "Reports" && admin && account && (
+                      <Reports
+                        key={team.id + account + team.role}
+                        org={team.id}
+                        wallet={account}
+                        post={post}
+                      />
+                    )}
                     {panel === "Access" && owner && account && (
                       <Access
                         key={team.id + account}
