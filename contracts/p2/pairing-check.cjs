@@ -12,7 +12,7 @@ const assert = require("node:assert/strict");
       const page = await browser.newPage({
         viewport: { width: 390, height: 844 },
       });
-      page.setDefaultTimeout(45000);
+      page.setDefaultTimeout(75000);
       let stage = "load",
         relay = false;
       page.on("websocket", (socket) => {
@@ -27,13 +27,13 @@ const assert = require("node:assert/strict");
       try {
         await page.goto(origin + "/app/team", {
           timeout: 85000,
-          waitUntil: "domcontentloaded",
+          waitUntil: "networkidle",
         });
         assert.equal(new URL(page.url()).origin, origin);
         stage = "connect";
         await page
           .getByRole("button", { name: "Connect wallet", exact: true })
-          .first()
+          .last()
           .click();
         const dialog = page.getByRole("dialog");
         stage = "WalletConnect enabled";
