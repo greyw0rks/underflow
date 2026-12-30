@@ -18,7 +18,8 @@ const read = (name) =>
     readFileSync(new URL("./treasury-" + name + ".json", import.meta.url)),
   );
 const { address: vault, token } = read("deployment");
-const evidence = read("validation");
+const payroll = process.argv.includes("--payroll");
+const evidence = read(payroll ? "payroll" : "validation");
 const { sponsor, recipient, reviewers, keys, tx } = evidence;
 const standard = "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC";
 const abi = parseAbi([
@@ -51,12 +52,15 @@ async function verify() {
   assert.equal(await client.getChainId(), 97);
   assert.equal(evidence.chain, 97);
   assert.equal(vault, evidence.vault);
+  const recipients = payroll ? evidence.recipients : [recipient];
+  assert.equal(recipients.length, payroll ? 2 : 1);
   assert.equal(
-    new Set([sponsor, recipient, ...reviewers].map(getAddress)).size,
-    4,
+    new Set([sponsor, ...recipients, ...reviewers].map((a) => getAddress(a)))
+      .size,
+    3 + recipients.length,
   );
   assert.equal(reviewers.length, 2);
-  assert.equal(new Set(keys).size, 2);
+  assert.equal(new Set(keys).size, payroll ? 1 : 2);
   const view = (functionName, args = [], address = vault, blockNumber) =>
     client.readContract({ address, abi, functionName, args, blockNumber });
   assert.equal(await view("asset"), token);
@@ -111,6 +115,28 @@ async function verify() {
       events,
       value: t.value,
     };
+  }
+  if (payroll) {
+    await verifyPayroll({ view, check, recipients });
+    assert.equal(unique.size, Object.keys(tx).length);
+    assert.equal(await view("isOperator", [sponsor, vault], token), false);
+    console.log(
+      JSON.stringify(
+        {
+          chain: 97,
+          vault,
+          sponsor,
+          recipients,
+          reviewers,
+          keys,
+          records,
+          costTBNB: formatEther(cost),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
   }
   const mint = await check("mint", sponsor, "mint", standard);
   const approval = await check("approve", sponsor, "approve", standard);
@@ -231,3 +257,95 @@ verify().catch((e) => {
   );
   process.exitCode = 1;
 });
+
+// One dashboard request, two distinct transfers and two distinct claimants.
+// An encrypted handle links the events but does not disclose a payment amount.
+async function verifyPayroll({ view, check, recipients }) {
+  const [key] = keys;
+  const [maker, first, second, deadline, start, duration, size, votes] =
+    await view("runs", [key]);
+  assert.deepEqual(
+    [maker, first, second, duration, size, votes],
+    [sponsor, ...[...reviewers].sort(), 60n, 2, 3],
+  );
+  const allow = await check("allow", maker, "setOperator", token);
+  const fund = await check("fund", maker, "reserve");
+  const revoke = await check("revoke", maker, "setOperator", token);
+  assert.equal(allow.args[0], vault);
+  assert.deepEqual(revoke.args, [vault, 0]);
+  assert(
+    allow.block < fund.block &&
+      fund.block < revoke.block &&
+      fund.time < BigInt(allow.args[1]),
+  );
+  const [ref, , , , , , lines] = fund.args;
+  assert.equal(
+    keccak256(
+      encodeAbiParameters(
+        [{ type: "address" }, { type: "bytes32" }],
+        [maker, ref],
+      ),
+    ),
+    key,
+  );
+  assert.deepEqual(fund.args.slice(1, 6), [
+    first,
+    second,
+    deadline,
+    0n,
+    duration,
+  ]);
+  assert.deepEqual(fund.event("Reserved"), { maker, key, ref });
+  assert.deepEqual(
+    lines.map((line) => line.recipient),
+    recipients,
+  );
+  assert.equal(new Set(lines.map((line) => line.input)).size, 2);
+  assert(lines.every((line) => line.proof.length > 2));
+  const transfers = fund.events("ConfidentialTransfer", token);
+  assert.equal(transfers.length, 2);
+  let previous = revoke.block;
+  for (const [i, reviewer] of reviewers.entries()) {
+    const vote = await check("vote" + (i + 1), reviewer, "vote");
+    const gas = await check("gas" + (i + 1), recipients[1], null, reviewer);
+    const change = await check(
+      "return" + (i + 1),
+      reviewer,
+      null,
+      recipients[1],
+    );
+    assert.equal(gas.value, change.value + change.fee + vote.fee);
+    assert(gas.block < vote.block && vote.block < change.block);
+    assert(vote.block > previous && vote.time < deadline);
+    assert.deepEqual(vote.args, [key, true]);
+    assert.deepEqual(vote.event("Vote"), { key, reviewer, yes: true });
+    if (!i) assert.equal(vote.events("Activated").length, 0);
+    else {
+      assert.equal(vote.time, start);
+      assert.deepEqual(vote.event("Activated"), { key, start });
+    }
+    previous = vote.block;
+  }
+  for (const [index, payee] of recipients.entries()) {
+    const [who, funded] = await view("lines", [key, index]);
+    assert.equal(who, payee);
+    assert.deepEqual(transfers[index].args, {
+      from: maker,
+      to: vault,
+      amount: funded,
+    });
+    const paid = await check("withdraw" + (index + 1), payee, "claim");
+    assert(paid.block > previous && paid.time >= start + duration);
+    assert.deepEqual(paid.args, [key, index]);
+    const moved = paid.event("ConfidentialTransfer", token);
+    assert.equal(moved.from, vault);
+    assert.equal(moved.to, payee);
+    assert.deepEqual(paid.event("Settlement"), {
+      key,
+      index,
+      payee,
+      refund: false,
+      moved: moved.amount,
+    });
+  }
+}
