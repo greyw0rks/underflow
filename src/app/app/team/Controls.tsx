@@ -1,4 +1,5 @@
 "use client";
+import { History } from "./History";
 import { useEffect, useRef, useState } from "react";
 import { formatUnits, type Address } from "viem";
 import { teamPlan, type Draft } from "@/lib/teamPlan";
@@ -28,6 +29,7 @@ type Board = {
     remaining: number;
   }[];
   policy?: {
+    treasury: boolean;
     quorum: number;
     daily: string;
     per_plan: string;
@@ -78,6 +80,7 @@ export function Controls({
     }>(),
     [journal, page] = useState<Journal>();
   const [pending, track] = useState<{
+      id: string;
       ticket: Submission;
       plan: ReturnType<typeof teamPlan>;
     }>(),
@@ -171,6 +174,7 @@ export function Controls({
       <button onClick={() => void run(refresh)}>
         {board ? "Refresh requests" : "Load requests and limits"}
       </button>
+      <History call={call} run={run} account={account} />
       {board && (
         <>
           {policy ? (
@@ -202,6 +206,7 @@ export function Controls({
                     mutate(
                       "policy",
                       {
+                        treasury: f.has("treasury"),
                         limit: f.get("limit"),
                         daily: f.get("daily"),
                         quorum: Number(f.get("quorum")),
@@ -235,6 +240,20 @@ export function Controls({
                     <option>2</option>
                   </select>
                 </label>
+                <label>
+                  <input
+                    name="treasury"
+                    type="checkbox"
+                    defaultChecked={policy?.treasury}
+                  />
+                  Require two onchain treasury votes
+                </label>
+                <p>
+                  Choose two reviewers above. Deposits stay locked until both
+                  reviewers vote again onchain. Each permanently gains access to
+                  funded amounts. No cancellation after activation. Existing
+                  deposits keep their original signers.
+                </p>
                 <button>Save policy</button>
               </form>
             </details>
@@ -243,11 +262,19 @@ export function Controls({
             <>
               <details>
                 <summary>New payment request</summary>
-                <p>
-                  One opening per recipient per period, up to eight. Multiple
-                  openings require an atomic wallet. One recipient works with a
-                  standard wallet.
-                </p>
+                {policy.treasury ? (
+                  <p>
+                    Treasury · up to eight locked payments in one deposit. Leave
+                    enough time before the start for two onchain votes. Use
+                    scheduled requests for recurring payroll.
+                  </p>
+                ) : (
+                  <p>
+                    One opening per recipient per period, up to eight. Multiple
+                    openings require an atomic wallet. One recipient works with
+                    a standard wallet.
+                  </p>
+                )}
                 <label>
                   <input
                     type="checkbox"
@@ -303,9 +330,11 @@ export function Controls({
                         <option value="grants">
                           Payroll or grant · fixed linear
                         </option>
-                        <option value="recurring">
-                          Recurring payroll · cancelable
-                        </option>
+                        {!policy.treasury && (
+                          <option value="recurring">
+                            Recurring payroll · cancelable
+                          </option>
+                        )}
                       </select>
                     </label>
                   </>
@@ -534,6 +563,30 @@ export function Controls({
                     )}
                   {review.row.maker === account &&
                     review.row.votes >= policy.quorum &&
+                    policy.treasury && (
+                      <button
+                        onClick={() => {
+                          if (
+                            confirm(
+                              "Consume the spending authorization? Then open Execution history to deposit before expiry. Both reviewers must vote again onchain.",
+                            )
+                          )
+                            mutate(
+                              "reserve",
+                              {
+                                id: review.row.id,
+                                fingerprint: review.row.fingerprint,
+                              },
+                              "Authorized. Load execution history to reserve payroll.",
+                            );
+                        }}
+                      >
+                        Authorize treasury deposit
+                      </button>
+                    )}
+                  {review.row.maker === account &&
+                    review.row.votes >= policy.quorum &&
+                    !policy.treasury &&
                     !pending && (
                       <>
                         <p>
@@ -573,7 +626,12 @@ export function Controls({
                                     released = true;
                                   },
                                 );
-                                track({ ticket, plan });
+                                track({ ticket, plan, id: row.id });
+                                if (ticket.kind === "single")
+                                  await call("receipt", {
+                                    id: row.id,
+                                    tx: ticket.ref,
+                                  });
                                 say(
                                   "Submitted. Save the reference and verify the receipt.",
                                 );
@@ -613,6 +671,11 @@ export function Controls({
                 save(
                   results.map((r) => "#" + r.id + " · " + r.hash).join(" / "),
                 );
+                if (pending.ticket.kind === "batch")
+                  await call("receipt", {
+                    id: pending.id,
+                    tx: results[0].hash,
+                  });
                 track(undefined);
                 say(
                   "Terms verified. Check each funded amount and revoke the operator.",

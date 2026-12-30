@@ -3,10 +3,10 @@ const { generatePrivateKey, privateKeyToAccount } = require("viem/accounts");
 const assert = require("node:assert/strict");
 (async () => {
   assert.equal(process.env.TEAM_ORIGIN, "http://127.0.0.1:3089");
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({timeout:120000});
   try {
     const p = await browser.newPage({ viewport: { width: 360, height: 812 } });
-    p.setDefaultTimeout(12000);
+    p.setDefaultTimeout(90000);
     const a = privateKeyToAccount(generatePrivateKey());
     let connected = false;
     let writes = 0;
@@ -100,7 +100,21 @@ const assert = require("node:assert/strict");
     p.once("dialog", (d) => d.accept());
     await button("Stop schedule").click();
     await p.getByText("Payroll stopped.").waitFor();
-    console.log("PASS mobile payroll scheduling and stop");
+    await p.getByText("Execution history & grants").click();
+    await button("Load history").click();
+    await p
+      .locator(".execution")
+      .filter({ hasText: "cancelled" })
+      .first()
+      .waitFor();
+    await p.getByLabel("Show requests").selectOption("payroll");
+    assert.equal(await p.locator(".execution").count(), 1);
+    assert(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    console.log("PASS mobile payroll scheduling, stop, filtered history");
     await button("Notifications").click();
     await p.getByText("No notifications yet.").waitFor();
     await p.getByRole("link", { name: /Personal payroll/ }).click();

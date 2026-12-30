@@ -57,6 +57,17 @@ export async function automation({ op, o, e, a, v, org, draft }) {
     assert.equal((await tick(db)).missed, 1);
     await op(o, "stopPayroll", cycle);
     assert.equal((await op(e, "approvals")).rows.length, 0);
+    const ledger = await op(a, "history");
+    assert.equal(
+      ledger.rows.filter(
+        (r) => r.cycle === cycle.id && r.status === "cancelled",
+      ).length,
+      2,
+    );
+    assert.equal(ledger.missed[0].subject, cycle.id + " / 1");
+    assert(!JSON.stringify(ledger).includes("csv"));
+    await op(v, "history", {}, 403);
+    await op(e, "linkAward", { award: "0", label: "test" }, 400);
     const key = "test-fixture-signature-only-32-bytes";
     Object.assign(process.env, {
       UNDERFLOW_WEBHOOK_URL: "https://hooks.example.invalid/underflow",

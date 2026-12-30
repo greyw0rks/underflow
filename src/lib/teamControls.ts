@@ -1,3 +1,4 @@
+import { awardSponsor, history } from "./execution";
 import type { PoolClient } from "pg";
 import { fingerprint as digestPlan, materialize } from "./automation";
 import { parseUnits } from "viem";
@@ -41,6 +42,86 @@ export async function controls(
       [org, actor, action, subject ?? null],
     );
   check(admin || role === "editor", 403, denied);
+  if (action === "reviewFunding") {
+    check(
+      typeof b.id === "string" &&
+        /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(b.id),
+    );
+    const [r] = await query(
+      "SELECT r.draft,r.created,e.streams FROM underflow_team.requests r JOIN underflow_team.executions e ON e.request=r.id WHERE r.org=$1 AND r.id=$2 AND r.maker=$3 AND e.status='opened'",
+      [org, b.id, actor],
+    );
+    check(r, 403, denied);
+    await log(b.id);
+    return r;
+  }
+  if (action === "reviewReserve") {
+    check(
+      typeof b.id === "string" &&
+        /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(b.id),
+    );
+    const [r] = await query(
+      "SELECT maker,signers,draft,created,expires FROM underflow_team.requests WHERE org=$1 AND id=$2 AND signers IS NOT NULL AND state='released'",
+      [org, b.id],
+    );
+    check(
+      r && (actor === r.maker || (admin && r.signers.includes(actor))),
+      403,
+      denied,
+    );
+    await log(b.id);
+    return r;
+  }
+  if (action === "history") {
+    await log();
+    return history(c, org, actor, admin);
+  }
+  if (action === "linkAward") {
+    check(
+      typeof b.award === "string" &&
+        /^[1-9]\d{0,75}$/.test(b.award) &&
+        typeof b.label === "string" &&
+        b.label.trim().length > 0 &&
+        b.label.length <= 60,
+    );
+    check(
+      (await awardSponsor(b.award)) === actor,
+      403,
+      "Only the onchain sponsor may link this award.",
+    );
+    await query(
+      "INSERT INTO underflow_team.grant_links(org,award,sponsor,label) VALUES($1,$2,$3,$4)",
+      [org, b.award, actor, b.label.trim()],
+    );
+    await log(b.award);
+    return { ok: true };
+  }
+  if (action === "receipt") {
+    check(
+      typeof b.id === "string" &&
+        /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(b.id) &&
+        typeof b.tx === "string" &&
+        /^0x[0-9a-fA-F]{64}$/.test(b.tx),
+    );
+    const [request] = await query(
+      "SELECT maker FROM underflow_team.requests WHERE org=$1 AND id=$2 AND state='released' AND signers IS NULL",
+      [org, b.id],
+    );
+    check(request && (request.maker === actor || admin), 403, denied);
+    const [updated] = await query(
+      `INSERT INTO underflow_team.executions AS e(request,tx) VALUES($1,$2)
+    ON CONFLICT(request) DO UPDATE SET tx=excluded.tx,status='pending',checked=NULL,submitted=now()
+    WHERE e.status!='opened' AND (e.tx=excluded.tx OR $3) RETURNING request`,
+      [b.id, b.tx.toLowerCase(), request.maker === actor],
+    );
+    check(
+      updated,
+      409,
+      "Already matched or only the maker can replace the transaction.",
+    );
+    await log(b.id + " / " + b.tx.toLowerCase());
+    return { ok: true };
+  }
   if (action === "audit" || action === "exportAudit") {
     check(admin, 403, denied);
     const cursor = b.before ?? null;
@@ -67,17 +148,28 @@ export async function controls(
       400,
       "Daily limit must cover one plan. Choose one or two reviewers.",
     );
-    const [updated] = await query(
-      `INSERT INTO underflow_team.policies(org,per_plan,daily,quorum) VALUES($1,$2,$3,$4)
-   ON CONFLICT(org) DO UPDATE SET per_plan=$2,daily=$3,quorum=$4,revision=underflow_team.policies.revision+1 RETURNING revision`,
-      [org, cap, daily, b.quorum],
+    check(
+      b.treasury !== true || b.quorum === 2,
+      400,
+      "Treasury requires two reviewers.",
     );
-    await log("revision " + updated.revision + " / quorum " + b.quorum);
+    const [updated] = await query(
+      `INSERT INTO underflow_team.policies(org,per_plan,daily,quorum,treasury) VALUES($1,$2,$3,$4,$5)
+   ON CONFLICT(org) DO UPDATE SET per_plan=$2,daily=$3,quorum=$4,treasury=$5,revision=underflow_team.policies.revision+1 RETURNING revision`,
+      [org, cap, daily, b.quorum, b.treasury === true],
+    );
+    await log(
+      "revision " +
+        updated.revision +
+        " / quorum " +
+        b.quorum +
+        (b.treasury === true ? " / treasury" : " / direct"),
+    );
     return { ok: true };
   }
   // team() holds the organization row lock through commit, including role changes.
   const [policy] = await query(
-    "SELECT revision,per_plan,daily,quorum FROM underflow_team.policies WHERE org=$1",
+    "SELECT revision,per_plan,daily,quorum,treasury FROM underflow_team.policies WHERE org=$1",
     [org],
   );
   const [usage] = await query(
@@ -121,6 +213,7 @@ export async function controls(
   const prepare = (maker: string, input = b.draft) => {
     try {
       const plan = teamPlan(input as Draft, maker);
+      if (policy.treasury && plan.draft.program === "recurring") throw Error();
       const fingerprint = digestPlan(org, maker, policy.revision, plan.draft);
       return { ...plan, fingerprint };
     } catch {
@@ -214,13 +307,27 @@ export async function controls(
       409,
       "Plan does not match.",
     );
+    if (policy.treasury) {
+      check(r.votes < 2, 409, "Two reviewers already selected.");
+      check(
+        !prepare(r.maker, r.draft).openings.some(
+          (row) => row.recipient.toLowerCase() === actor.toLowerCase(),
+        ),
+        403,
+        "Treasury recipients cannot approve their own payroll.",
+      );
+    }
     const votes = await query(
       "INSERT INTO underflow_team.votes(request,reviewer) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING reviewer",
       [r.id, actor],
     );
     check(votes.length, 409, "Already approved.");
   } else {
-    check(action === "release" && maker, 403, denied);
+    check(
+      action === (policy.treasury ? "reserve" : "release") && maker,
+      403,
+      denied,
+    );
     check(r.votes >= policy.quorum, 409, "More approvals required.");
     const plan = prepare(actor, r.draft);
     check(
@@ -236,10 +343,23 @@ export async function controls(
       409,
       "Spending limit exceeded.",
     );
+    const signers = policy.treasury
+      ? (
+          await query(
+            "SELECT reviewer FROM underflow_team.votes WHERE request=$1 ORDER BY reviewer",
+            [r.id],
+          )
+        ).map((v) => v.reviewer)
+      : null;
+    if (signers) check(signers.length === 2, 409, "Refresh approvals.");
     await query(
-      "UPDATE underflow_team.requests SET state='released',released=clock_timestamp() WHERE id=$1",
-      [r.id],
+      "UPDATE underflow_team.requests SET state='released',released=clock_timestamp(),signers=$2 WHERE id=$1",
+      [r.id, signers],
     );
+    if (signers) {
+      await log(r.id);
+      return { signers };
+    }
   }
   await log(r.id);
   return { ok: true };

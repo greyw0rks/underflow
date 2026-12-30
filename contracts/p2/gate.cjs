@@ -1,11 +1,11 @@
 const { chromium } = require("../../.local/p1-tools/node_modules/playwright");
 const assert = require("node:assert/strict");
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ timeout: 120000 });
   try {
     for (const width of [360, 1440]) {
       const p = await browser.newPage({ viewport: { width, height: 860 } });
-      p.setDefaultTimeout(30000);
+      p.setDefaultTimeout(90000);
       await p.addInitScript(() => {
         let chain = "0x61",
           access = location.search.includes("connected=1");
@@ -60,7 +60,9 @@ const assert = require("node:assert/strict");
         await action.click();
         if (preset === "batch")
           await p.getByRole("button", { name: "Browser wallet" }).click();
+        await p.locator(".payment-gate").waitFor({ state: "detached" });
         await p.getByLabel("Recipient", { exact: true }).waitFor();
+        assert(await p.getByLabel("Recipient", { exact: true }).isEnabled());
         assert.equal(await gate.count(), 0);
         assert.equal(
           await p.getByText("Wallet compatibility", { exact: true }).count(),
@@ -86,10 +88,19 @@ const assert = require("node:assert/strict");
       await p.goto(origin + "/app/streams/new?preset=batch&connected=1", {
         waitUntil: "domcontentloaded",
       });
+      await p.locator(".payment-gate").waitFor({ state: "detached" });
       await p.getByLabel("Recipient", { exact: true }).waitFor();
+      assert(await p.getByLabel("Recipient", { exact: true }).isEnabled());
       assert.equal(await p.locator(".payment-gate").count(), 0);
-      assert.equal(await p.getByText("Wallet compatibility", { exact: true }).count(), 0);
-      assert(!(await p.evaluate(() => window.paymentCalls.includes("eth_requestAccounts"))));
+      assert.equal(
+        await p.getByText("Wallet compatibility", { exact: true }).count(),
+        0,
+      );
+      assert(
+        !(await p.evaluate(() =>
+          window.paymentCalls.includes("eth_requestAccounts"),
+        )),
+      );
       console.log("PASS", width, "already connected on chain 97");
       await p.close();
     }

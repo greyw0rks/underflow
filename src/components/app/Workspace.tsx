@@ -534,6 +534,7 @@ export default function Workspace({mode,vesting=false,payroll=false,program}:{mo
       {mode==="Create stream"&&<div className="lv-actions">{["Single stream","Payroll","Vesting","Grants","Recurring payroll","Batch payments"].map((label,i)=><Link key={label} className={(title?label===title:i===(payroll?1:vesting?2:0))?"lv-primary":""} onClick={e=>{if(busy||(rows.length||program&&account)&&!confirm("Leave this queue? Unsaved edits will be lost."))e.preventDefault()}} href={"/app/streams/new"+["","?preset=payroll","?preset=vesting","?preset=grants","?preset=recurring","?preset=batch"][i]}>{label}</Link>)}</div>}
       {(form||detail)&&<fieldset id="create" disabled={busy}>
         <div className="test-grid">{form&&<article>
+          {program==="grants"&&<p><Link href="/app/milestones">Fund a grant with onchain milestone votes ↗</Link> · <Link href="/app/team">Team grants</Link></p>}
           {!account?<PaymentGate checking={checkingWallet} wrong={wrongNetwork} busy={busy} connect={()=>void run("Connect wallet")}/>:<>
           {vesting&&<button className="btn" onClick={()=>{if(!advanced||confirm("Leave the cliff plan? Save a draft first."))expand(!advanced)}}>{advanced?"Use linear vesting":"Add vesting cliff"}</button>}
           {program||advanced?(account?<Programs key={account} account={account} program={program??"grants"} cliff={advanced} lock={setBusy} controls={<>{button("Authorize escrow")}{button("Revoke operator")}</>}/>:<p>Connect a BSC testnet wallet to prepare {advanced?"cliff vesting":title?.toLowerCase()}.</p>):<>

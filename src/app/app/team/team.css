@@ -251,3 +251,14 @@
   border-radius: 14px;
   padding: 14px;
 }
+.tm .govern .execution {
+  background: white;
+  border: 1px solid #c9d5df;
+  border-radius: 12px;
+  padding: 14px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.tm .govern .execution strong { text-transform: capitalize; }
+.tm .govern .execution input { width: 100%; min-width: 0; }
+.tm .govern a { text-decoration: underline; text-underline-offset: 3px; }

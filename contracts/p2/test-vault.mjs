@@ -7,6 +7,7 @@ import { createWalletClient, publicActions, http, toHex } from "viem";
 import { foundry } from "viem/chains";
 const read = (f) => readFileSync("contracts/" + f, "utf8");
 const sources = {
+  "TeamTreasury.sol": { content: read("TeamTreasury.sol") },
   "MilestoneVault.sol": { content: read("MilestoneVault.sol") },
   "Fixtures.sol": { content: read("p1/Fixtures.sol") },
   "UnderflowNext.sol": { content: read("UnderflowNext.sol") },
@@ -61,7 +62,8 @@ try {
   async function deploy(name, args = []) {
     const x =
       out.contracts["Fixtures.sol"][name] ||
-      out.contracts["MilestoneVault.sol"][name];
+      out.contracts["MilestoneVault.sol"][name] ||
+      out.contracts["TeamTreasury.sol"][name];
     const r = await mined(
       c.deployContract({
         abi: x.abi,
@@ -140,6 +142,92 @@ try {
   assert.equal(await get("payouts", [sender], asset), 20n);
   console.log(
     "PASS threshold, isolation, deadlines, replay, partial payout, expiry refund",
+  );
+  const treasury = await deploy("TeamTreasury", [asset.address]);
+  const pay = (fn, args, actor = sender) => run(fn, args, actor, treasury);
+  const deny = (functionName, args, account = sender) =>
+    assert.rejects(
+      c.simulateContract({ ...treasury, functionName, args, account }),
+      /revert/i,
+    );
+  const deadline = (await clock()) + 600;
+  const payload = [
+    input(1),
+    a,
+    b,
+    deadline,
+    deadline,
+    100,
+    [
+      [owner, input(100), "0x12"],
+      [buyer, input(70), "0x12"],
+    ],
+  ];
+  await deny("reserve", [input(1), a, a, ...payload.slice(3)]);
+  await deny("reserve", [input(1), a, owner, ...payload.slice(3)]);
+  await deny("reserve", [input(1), a, sender, ...payload.slice(3)]);
+  const key = (
+    await c.simulateContract({
+      ...treasury,
+      functionName: "reserve",
+      args: payload,
+      account: sender,
+    })
+  ).result;
+  await pay("reserve", payload);
+  await deny("reserve", payload);
+  await deny("reserve", [input(2), ...payload.slice(1)]);
+  await deny("vote", [key, true], d);
+  await deny("vote", [key, true], sender);
+  await pay("vote", [key, true], a);
+  await deny("vote", [key, true], a);
+  await deny("claim", [key, 0], owner);
+  await pay("vote", [key, false], a);
+  await pay("vote", [key, true], b);
+  await pay("vote", [key, true], a);
+  await deny("vote", [key, false], a);
+  await deny("claim", [key, 0], owner);
+  const refund = [
+    input(3),
+    a,
+    b,
+    deadline,
+    0,
+    100,
+    [[buyer, input(40), "0x12"]],
+  ];
+  const other = (
+    await c.simulateContract({
+      ...treasury,
+      functionName: "reserve",
+      args: refund,
+      account: sender,
+    })
+  ).result;
+  await pay("reserve", refund);
+  await deny("claim", [other, 0]);
+  await jump(deadline - (await clock()) + 50);
+  await deny("claim", [key, 0]);
+  await deny("claim", [key, 0], buyer);
+  await deny("vote", [other, true], b);
+  await deny("claim", [other, 0], buyer);
+  await pay("claim", [key, 0], owner);
+  const partial = await get("payouts", [owner], asset);
+  assert(partial >= 60n && partial < 80n);
+  await jump(100);
+  await set(30);
+  await pay("claim", [other, 0]);
+  await set(100);
+  for (let i = 0; i < 2; i++) {
+    await pay("claim", [other, 0]);
+    await pay("claim", [key, 0], owner);
+    await pay("claim", [key, 1], buyer);
+  }
+  assert.equal(await get("payouts", [sender], asset), 60n);
+  assert.equal(await get("payouts", [owner], asset), 110n);
+  assert.equal(await get("payouts", [buyer], asset), 70n);
+  console.log(
+    "PASS treasury quorum, signer isolation, locked schedule, replay, partial payment, expiry refund",
   );
 } finally {
   proc.kill();

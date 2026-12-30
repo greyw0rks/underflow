@@ -219,6 +219,19 @@ console.log(
   assert.equal(results.filter((r) => r.ok).length, 1);
   assert.equal((await op(a, "approvals")).spent, "6123456");
   for (const row of [first, second]) await op(e, "release", row, 409);
+  const match = (await op(e, "history")).rows.find(
+    (r) => r.status === "authorized",
+  );
+  assert(match);
+  const ticket = { id: match.id, tx: "0x" + "11".repeat(32) };
+  await op(v, "receipt", ticket, 403);
+  await op(a, "reviewFunding", ticket, 403);
+  await op(e, "receipt", { ...ticket, tx: "0x0" }, 400);
+  await op(e, "receipt", ticket);
+  assert.equal(
+    (await op(a, "history")).rows.find((r) => r.id === ticket.id).status,
+    "pending",
+  );
   const stale = await propose();
   await op(o, "policy", { ...policy, quorum: 1 });
   await op(a, "review", stale, 409);
@@ -231,6 +244,28 @@ console.log(
   await op(a, "exportAudit", {}, 403);
   await op(o, "role", { target: a.wallet, role: "admin" });
   await op(e, "release", removed, 409);
+  await op(o, "policy", { ...policy, treasury: true, quorum: 1 }, 400);
+  await op(o, "policy", { ...policy, treasury: true, daily: "30" });
+  const locked = await detail(await propose(e, 3));
+  await op(o, "approve", locked);
+  await op(e, "reserve", locked, 409);
+  await op(a, "approve", locked);
+  await op(e, "release", locked, 403);
+  await op(e, "reserve", locked);
+  await op(e, "reserve", locked, 409);
+  await op(v, "reviewReserve", locked, 403);
+  assert.deepEqual(
+    (await op(a, "reviewReserve", locked)).signers.sort(),
+    [o.wallet, a.wallet].sort(),
+  );
+  await op(e, "receipt", { id: locked.id, tx: ticket.tx }, 403);
+  assert.equal(
+    (await op(e, "history")).rows.find((r) => r.id === locked.id).status,
+    "treasury",
+  );
+  console.log(
+    "PASS treasury policy, direct route rejection, reviewers and replay",
+  );
   const exportRows = await op(a, "exportAudit");
   assert(!JSON.stringify(exportRows).includes("6.123456"));
   assert(!JSON.stringify(exportRows).includes("6123456"));
@@ -250,21 +285,45 @@ if (process.env.BSC_TESTNET_RPC_URL === "http://127.0.0.1:3090") {
   const rpc = createServer(async (req, res) => {
     let raw = "";
     for await (const chunk of req) raw += chunk;
-    const { method, id, params } = JSON.parse(raw);
-    const result =
-      method === "eth_chainId"
-        ? "0x61"
-        : method === "eth_call" &&
-            params[0].to.toLowerCase() ===
-              "0x49fc14e6c905dad517d6eb770e14b7e316410b92" &&
-            params[0].data.endsWith("1".padStart(64, "0"))
-          ? "0x" + e.wallet.slice(2).padStart(64, "0") + "0".repeat(64 * 7)
-          : null;
+    const payload = JSON.parse(raw);
+    const one = ({ method, id, params }) => {
+      if (
+        method === "eth_call" &&
+        params[0].to.toLowerCase() ===
+          "0x8e3fd986e297e10ecb47180da570a6490f581c36"
+      )
+        return {
+          id,
+          jsonrpc: "2.0",
+          result:
+            "0x" + e.wallet.slice(2).padStart(64, "0") + "0".repeat(64 * 7),
+        };
+      const result =
+        method === "eth_chainId"
+          ? "0x61"
+          : method === "eth_call" &&
+              params[0].to.toLowerCase() ===
+                "0x49fc14e6c905dad517d6eb770e14b7e316410b92" &&
+              params[0].data.endsWith("1".padStart(64, "0"))
+            ? "0x" + e.wallet.slice(2).padStart(64, "0") + "0".repeat(64 * 7)
+            : null;
+      return { id, result, jsonrpc: "2.0" };
+    };
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ id, result, jsonrpc: "2.0" }));
+    res.end(
+      JSON.stringify(Array.isArray(payload) ? payload.map(one) : one(payload)),
+    );
   });
   await new Promise((resolve) => rpc.listen(3090, "127.0.0.1", resolve));
   try {
+    const link = { award: "1", label: "Design grant" };
+    await op(a, "linkAward", link, 403);
+    await op(e, "linkAward", link);
+    await op(e, "linkAward", link, 409);
+    assert.equal((await op(a, "history")).grants[0].label, link.label);
+    console.log(
+      "PASS sponsor-only grant linking, duplicate rejection and team history",
+    );
     await op(o, "link", { stream: "5" }, 403);
     await op(e, "link", { stream: "5" });
     assert.deepEqual((await op(v, "read")).streams, [

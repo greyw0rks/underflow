@@ -1,3 +1,4 @@
+import { reconcile } from "@/lib/execution";
 import { Pool } from "pg";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { tick } from "@/lib/automation";
@@ -8,6 +9,7 @@ let db: Pool | undefined;
 export async function POST(req: Request) {
   const token = req.headers.get("authorization");
   if (!token?.startsWith("Bearer ")) return new Response(null, { status: 401 });
+  let trigger: string;
   try {
     const { payload } = await jwtVerify(token.slice(7), keys, {
       issuer,
@@ -23,6 +25,7 @@ export async function POST(req: Request) {
       !["schedule", "workflow_dispatch"].includes(String(payload.event_name))
     )
       throw Error();
+    trigger = String(payload.event_name);
   } catch {
     return new Response(null, { status: 403 });
   }
@@ -35,10 +38,18 @@ export async function POST(req: Request) {
       statement_timeout: 8000,
     });
     const result = await tick(db);
-    return Response.json(result, {
-      headers: { "Cache-Control": "no-store" },
-      status: result.failures ? 502 : 200,
-    });
+    const verified = await reconcile(db);
+    await db.query(
+      "INSERT INTO underflow_team.worker_runs(trigger_type,created,missed,verified) VALUES($1,$2,$3,$4)",
+      [trigger, result.created, result.missed, verified],
+    );
+    return Response.json(
+      { ...result, verified },
+      {
+        headers: { "Cache-Control": "no-store" },
+        status: result.failures ? 502 : 200,
+      },
+    );
   } catch {
     return new Response(null, { status: 503 });
   }

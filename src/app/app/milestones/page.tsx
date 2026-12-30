@@ -32,6 +32,10 @@ const explorer = "https://testnet.bscscan.com/";
 const service = api;
 type Award = Awaited<ReturnType<ReturnType<typeof service>["milestone"]>>;
 export default function Milestones() {
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("id");
+    if (id && /^[1-9]\d{0,75}$/.test(id)) choose(id);
+  }, []);
   const [terms, describe] = useState(""),
     [recipient, to] = useState(""),
     [list, signers] = useState(""),
@@ -322,6 +326,10 @@ export default function Milestones() {
           </h1>
         </div>
         <fieldset disabled={busy} className="tm-card govern">
+          <p>
+            <Link href="/app/streams/new?preset=grants">Linear grants</Link> ·{" "}
+            <Link href="/app/team">Manage team grants</Link>
+          </p>
           <h2>Independent onchain approvals</h2>
           <p>
             Experimental · chain 97 ·{" "}

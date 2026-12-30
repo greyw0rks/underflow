@@ -1,3 +1,4 @@
+import { reconcile } from "@/lib/execution";
 import { controls, Problem } from "@/lib/teamControls";
 import { randomBytes, createHash } from "node:crypto";
 import { mailReady, sendMail, notifyTeam } from "@/lib/teamMail";
@@ -164,6 +165,12 @@ async function team(c: PoolClient, actor: string, b: Body) {
   if (
     typeof action === "string" &&
     [
+      "reviewFunding",
+      "reviewReserve",
+      "reserve",
+      "history",
+      "receipt",
+      "linkAward",
       "policy",
       "approvals",
       "schedulePayroll",
@@ -585,6 +592,8 @@ export async function POST(request: NextRequest) {
       );
       return team(c, session.wallet, b);
     });
+    if (b.action === "receipt")
+      await reconcile(db, String(b.org), String(b.id));
     if ("verification" in response && response.verification) {
       const { email, code } = response.verification;
       const accepted = await sendMail(email, code);
