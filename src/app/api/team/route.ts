@@ -491,10 +491,20 @@ async function team(c: PoolClient, actor: string, b: Body) {
 export async function POST(request: NextRequest) {
   try {
     const origin = request.headers.get("origin");
+    const host = request.headers.get("host");
+    const forwarded = request.headers.get("x-forwarded-host");
+    // questn-router rewrites Host to the Render backend. Only accept this
+    // specific HTTPS mapping. Never derive the SIWE domain from a proxy header.
+    const viaRouter =
+      host === new URL(renderOrigin).host &&
+      forwarded === new URL(customOrigin).host &&
+      request.headers.get("x-forwarded-proto") === "https";
     requireThat(
       origin &&
         allowedOrigins.includes(origin) &&
-        request.headers.get("host") === new URL(origin).host,
+        ((host === new URL(origin).host &&
+          (forwarded === null || forwarded === host)) ||
+          (origin === customOrigin && viaRouter)),
       403,
       "Origin mismatch.",
     );

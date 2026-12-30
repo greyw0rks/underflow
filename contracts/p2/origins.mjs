@@ -22,7 +22,7 @@ async function call(
   i,
   action,
   status,
-  { source = origins[i], jar = jars[i], signature } = {},
+  { source = origins[i], jar = jars[i], signature, headers = {} } = {},
 ) {
   const result = await new Promise((resolve, reject) => {
     const req = http.request(
@@ -32,7 +32,14 @@ async function call(
         path: "/api/team",
         method: "POST",
         headers: {
-          host: new URL(origins[i]).host,
+          host: new URL(origins[0]).host,
+          ...(i === 1
+            ? {
+                "x-forwarded-host": new URL(origins[1]).host,
+                "x-forwarded-proto": "https",
+              }
+            : {}),
+          ...headers,
           ...(source ? { origin: source } : {}),
           "content-type": "application/json",
           cookie: [...jar].map(([k, v]) => k + "=" + v).join("; "),
@@ -67,6 +74,15 @@ async function call(
   return JSON.parse(body);
 }
 try {
+  await call(0, "list", 403, { source: origins[1] });
+  await call(1, "list", 401, { headers: { host: new URL(origins[1]).host } });
+  for (const headers of [
+    { "x-forwarded-host": "other.invalid" },
+    { "x-forwarded-host": "underflow.questn.uno, other.invalid" },
+    { "x-forwarded-proto": "http" },
+    { host: "other.invalid" },
+  ])
+    await call(1, "list", 403, { headers });
   for (const [i, origin] of origins.entries()) {
     const other = 1 - i;
     for (const source of [
