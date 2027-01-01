@@ -295,7 +295,7 @@ test("Web Crypto draft round trip, fresh nonces, account isolation and backup in
 });
 
 import { settlementStatus } from "../../src/lib/live.ts";
-import { alerts } from "./payroll-monitor.mjs";
+import { alerts, classify } from "./payroll-monitor.mjs";
 import { incident } from "../p1/incident.mjs";
 test("cancellation separates earned withdrawals from actual, partial and retried refunds", () => {
   const status = (paid, returned, stopped = 150n) =>
@@ -337,6 +337,17 @@ test("payroll alerts fail closed, deduplicate and leave health incidents alone",
       alerts({ ...ok, [k]: typeof ok[k] === "boolean" ? true : 1 }),
       [k],
     );
+  const idle = { ...ok, created: 0, overdue: true };
+  for (const backup of [true, false]) {
+    assert.deepEqual(classify({ ...idle, backup }), { recovered: true, failures: [] });
+  }
+  assert.throws(() => classify({ overdue: true }));
+  assert.deepEqual(classify({ standby: true }).failures, ["standby"]);
+  for (const key of ["expired", "skipped", "backlog", "missed", "failedTeams", "failures", "created", "verified"]) {
+    const report = classify({ ...idle, [key]: typeof idle[key] === "boolean" ? true : 1 });
+    assert.equal(report.recovered, false);
+    assert.ok(report.failures.includes("overdue"));
+  }
   const bot = { user: { login: "github-actions[bot]" }, number: 42 };
   const health = { ...bot, ...incident("failure", [], "run").fields };
   const issue = {
